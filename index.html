@@ -64,7 +64,12 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.6.1";
+const APP_VERSION = "1.7.0";
+// Change log:
+// v1.7.0 — Discrepancy pop-up: pressing Next now shows a pop-up when serious issues exist (any "serious" Health
+//   Check item, Balance Sheet / total mismatches, negative COGS), listing each problem with its fix. Choose
+//   "Review & Fix" (opens the Health Check) or "Continue anyway". Minor warnings stay in the Health Check list
+//   (badge count in the header) so users are not nagged.
 // Change log:
 // v1.6.1 — Profit & Loss Account now shows Operating & Administrative Expenses headwise (Wages & Labour, Family
 //   Labour, Rent, Electricity & Fuel, Maintenance & Repairs, Transport, Packing, Commission, Bank Charges,
@@ -962,7 +967,39 @@ function DiagnosticsPanel({ open, onClose, issues }) {
   );
 }
 
-// ---------------- BPM submissions panel (shared persistent storage) ----------------
+// ---------------- discrepancy pop-up (shown when pressing Next with serious issues) ----------------
+function IssueAlertPopup({ issues, onFix, onContinue }) {
+  if (!issues || issues.length === 0) return null;
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black bg-opacity-50" />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "85vh" }}>
+        <div className="bg-red-800 text-stone-50 px-4 py-3 flex items-center gap-2">
+          <Icon name="warning" size={18} className="text-amber-300"  />
+          <span className="serif font-bold text-sm">Please check before continuing / आगे बढ़ने से पहले जांचें</span>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <p className="text-xs text-stone-600 mb-3">
+            {issues.length} discrepanc{issues.length === 1 ? "y" : "ies"} found in the data entered so far. Each one is shown with how to fix it. / अब तक दर्ज डेटा में {issues.length} विसंगति मिली — समाधान साथ में दिया गया है।
+          </p>
+          {issues.map((iss, i) => (
+            <div key={i} className="bg-white border border-stone-300 rounded-lg p-3 mb-3">
+              <Banner tone={iss.tone}>{iss.title}</Banner>
+              <p className="text-xs text-stone-600 mb-1">{iss.detail}</p>
+              <p className="text-xs text-green-800"><span className="font-semibold">Fix / समाधान: </span>{iss.fix}</p>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-3 p-3 border-t border-stone-300 bg-stone-100">
+          <button onClick={onContinue} className="px-4 py-2 rounded-md border border-stone-400 text-emerald-900 text-sm font-medium">Continue anyway / फिर भी आगे</button>
+          <button onClick={onFix} className="flex-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">Review &amp; Fix / सुधारें</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- BPM submissions panel
 function BPMPanel({ open, onClose, submissions, loading, error, onRefresh }) {
   if (!open) return null;
   return (
@@ -1192,6 +1229,7 @@ function App() {
   }, [step]);
   const [chatOpen, setChatOpen] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [alertIssues, setAlertIssues] = useState([]);
   const [bpmOpen, setBpmOpen] = useState(false);
   const [fsOpen, setFsOpen] = useState(false);
   const [clafOpen, setClafOpen] = useState(false);
@@ -3746,7 +3784,11 @@ function App() {
             )}
             {step < STEPS.length - 1 ? (
               <button
-                onClick={() => setStep(step + 1)}
+                onClick={() => {
+                  // Pop up serious discrepancies (danger tone, or any balance-sheet/total mismatch / negative COGS) with fixes
+                  const serious = issues.filter((x) => x.tone === "danger" || /mismatch|negative|exceeds|doesn.t match/i.test(x.title));
+                  if (serious.length > 0) setAlertIssues(serious); else setStep(step + 1);
+                }}
                 disabled={!!hardBlockReason()}
                 className="flex-1 flex items-center justify-center gap-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold disabled:opacity-40"
               >
@@ -3772,6 +3814,11 @@ function App() {
 
       <ChatWidget open={chatOpen} onClose={() => setChatOpen(false)} contextSummary={contextSummary} step={step} issues={issues} />
       <DiagnosticsPanel open={diagOpen} onClose={() => setDiagOpen(false)} issues={issues} />
+      <IssueAlertPopup
+        issues={alertIssues}
+        onFix={() => { setAlertIssues([]); setDiagOpen(true); }}
+        onContinue={() => { setAlertIssues([]); setStep(step + 1); }}
+      />
       <BPMPanel open={bpmOpen} onClose={() => setBpmOpen(false)} submissions={submissions} loading={submissionsLoading} error={submissionsError} onRefresh={loadSubmissions} />
       <FinancialStatementsPanel
         open={fsOpen}

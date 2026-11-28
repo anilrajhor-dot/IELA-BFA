@@ -98,4 +98,5 @@ $("rate").oninput=()=>{if(playing){stop();speakSeg()}};
 $("voice").onchange=()=>{if(playing){stop();speakSeg()}};
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}else $("msg").textContent="This browser cannot speak. Text and timer only.";
 render();
+{const q=new URLSearchParams(location.search).get('lang');const k={en:0,hi:1,pa:2}[q];if(k)setLang(k)}
 </script></body></html>

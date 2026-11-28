@@ -64,7 +64,8 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.7.1";
+const APP_VERSION = "1.7.2";
+// v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
 //   filling this form (English / Hindi / Punjabi) and a link to the self-speaking guide (guide.html), which reads each step
@@ -548,7 +549,7 @@ const F1_FIELDS = [
   { k: "marginSource", l: "Source of Margin Money / मार्जिन मनी का स्रोत", type: "select", opts: ["Bank Savings Account", "SHG Savings", "Savings in Business", "Other"] },
   { k: "facilityType", l: "Loan Facility Type / ऋण सुविधा प्रकार", type: "select", opts: ["Term Loan", "Working Capital", "Composite"] },
   { k: "tenureMonths", l: "Repayment Period Requested (Months, EMI-paying period — EXCLUDING moratorium) / अनुरोधित पुनर्भुगतान अवधि (महीने, केवल ईएमआई अवधि — अधिस्थगन को छोड़कर)", type: "number", prefix: "#" },
-  { k: "proposedEmi", l: "Proposed Monthly EMI (auto-suggested from PMT, override if needed) / प्रस्तावित मासिक ईएमआई (स्वतः सुझाई गई, आवश्यकता होने पर बदलें)", type: "number" },
+  { k: "proposedEmi", l: "Proposed Monthly EMI (auto, from PMT) / प्रस्तावित मासिक ईएमआई (स्वतः सुझाई गई, आवश्यकता होने पर बदलें)", type: "number" },
   { k: "interestRate", l: "Interest Rate Informed to Applicant (% p.a.) / आवेदक को बताई गई ब्याज दर (% वार्षिक)", type: "number", prefix: "%" },
 ];
 const F2_FIELDS = [
@@ -1478,7 +1479,7 @@ function App() {
 
     // Turnover Method now uses PROJECTED (Year 2 estimated) turnover by default, not last year's actual — a loan is
     // repaid out of future performance, not the past, especially when it funds growth. Still overridable manually.
-    const projectedTurnover = projectedTurnoverOverride !== "" ? num(projectedTurnoverOverride) : salesY2;
+    const projectedTurnover = salesY2; // overrides removed in v1.7.2
     const turnoverWcRequirement = projectedTurnover * 0.25;
     const turnoverMargin = projectedTurnover * 0.05;
     const turnoverBankFinance = projectedTurnover * 0.20;
@@ -1507,10 +1508,10 @@ function App() {
     const netCashSurplusAfterAllEmis = monthlyHouseholdSurplus - num(loanF.proposedEmi);
 
     // EMI Feasibility (Sheet 6) — EMI applies only to the Term Loan portion; Working Capital is assessed separately via Tandon/Turnover methods above.
-    const emiMonthlyHHIncome = emiL1.monthlyHHIncomeOverride !== "" ? num(emiL1.monthlyHHIncomeOverride) : monthlyHHIncome;
+    const emiMonthlyHHIncome = monthlyHHIncome;
     const emiMonthlyHHExpenditureExclEmi = monthlyHHExpenditure - num(credit.shgEmi) - num(credit.bankLoanEmi) - num(credit.informalLoanEmi);
-    const emiMonthlyHHExpenditure = emiL1.monthlyHHExpenditureOverride !== "" ? num(emiL1.monthlyHHExpenditureOverride) : emiMonthlyHHExpenditureExclEmi;
-    const existingEmiBank = emiL1.existingEmiBankOverride !== "" ? num(emiL1.existingEmiBankOverride) : num(credit.bankLoanEmi);
+    const emiMonthlyHHExpenditure = emiMonthlyHHExpenditureExclEmi;
+    const existingEmiBank = num(credit.bankLoanEmi);
     const existingEmiShg = num(credit.shgEmi);
     const existingEmiInformal = num(credit.informalLoanEmi);
     const totalExistingEmi = existingEmiShg + existingEmiBank + existingEmiInformal;
@@ -1606,8 +1607,10 @@ function App() {
 
   // Auto-suggest the proposed EMI from the PMT calculation once loan terms are entered (still overridable)
   useEffect(() => {
-    if (loanF.proposedEmi === "" && calc.calculatedEmi > 0) {
-      setLoanF((l) => (l.proposedEmi !== "" ? l : { ...l, proposedEmi: Math.round(calc.calculatedEmi) }));
+    // Always follows the calculated EMI (no manual override since v1.7.2)
+    if (calc.calculatedEmi > 0) {
+      const v = Math.round(calc.calculatedEmi);
+      setLoanF((l) => (l.proposedEmi === v ? l : { ...l, proposedEmi: v }));
     }
   }, [calc.calculatedEmi]);
 
@@ -3346,14 +3349,14 @@ function App() {
             <Card>
               <Row label="Margin Amount (auto)" value={inr(num(tl.quotedPrice) - num(tl.tlAmount))} auto last />
             </Card>
-            <Field label="Term Loan Amount Requested = Quoted Price − Margin (auto-suggested, override if needed) / अनुरोधित टर्म लोन राशि" auto>
-              <NumInput value={tl.tlAmount} onChange={(v) => setTl({ ...tl, tlAmount: v })} />
-            </Field>
+            <Card>
+              <Row label="Term Loan Amount Requested = Quoted Price − Margin (auto) / अनुरोधित टर्म लोन राशि" value={inr(num(tl.tlAmount))} auto last />
+            </Card>
             <Field label="Repayment Period Requested (Months, EMI-paying period — EXCLUDING moratorium above) / अनुरोधित पुनर्भुगतान अवधि (केवल ईएमआई अवधि, अधिस्थगन को छोड़कर)"><NumInput prefix="#" value={loanF.tenureMonths} onChange={(v) => setLoanF({ ...loanF, tenureMonths: v })} /></Field>
             <Field label="Interest Rate Informed to Applicant (% p.a.) / आवेदक को बताई गई ब्याज दर (% वार्षिक)"><NumInput prefix="%" value={loanF.interestRate} onChange={(v) => setLoanF({ ...loanF, interestRate: v })} /></Field>
-            <Field label="Proposed Monthly EMI (auto-suggested from PMT on Term Loan only, override if needed) / प्रस्तावित मासिक ईएमआई (केवल टर्म लोन पर, स्वतः सुझाई गई)" auto>
-              <NumInput value={loanF.proposedEmi} onChange={(v) => setLoanF({ ...loanF, proposedEmi: v })} />
-            </Field>
+            <Card>
+              <Row label="Proposed Monthly EMI (auto, PMT on Term Loan only) / प्रस्तावित मासिक ईएमआई (स्वतः)" value={inr(num(loanF.proposedEmi))} auto last />
+            </Card>
             <Card>
               <Row label="Moratorium (payment-free)" value={`${calc.moratoriumMonths} months`} />
               <Row label="+ Repayment Period (EMI-paying)" value={`${num(loanF.tenureMonths)} months`} />
@@ -3585,10 +3588,7 @@ function App() {
             </Card>
 
             <Card title="Turnover Method (Nayak Committee)">
-              <Field label="Projected Annual Turnover — override" help="Defaults to Year 2 (Projected) Sales from Step 4 — not last year's actual — since repayment happens from future performance. Override if your own turnover estimate differs. / डिफ़ॉल्ट रूप से वर्ष 2 (अनुमानित) बिक्री; पिछले वर्ष की वास्तविक बिक्री नहीं। भिन्न होने पर बदलें।">
-                <NumInput value={projectedTurnoverOverride} onChange={setProjectedTurnoverOverride} />
-              </Field>
-              <p className="text-xs text-stone-600 -mt-2 mb-2">Using: {inr(calc.projectedTurnover)} (Year 2 Projected Sales) unless overridden.</p>
+              <p className="text-xs text-stone-600 mb-2">Projected Annual Turnover used: {inr(calc.projectedTurnover)} (current estimated year sales from Step 4). It cannot be overridden — change the sales growth in Step 4 instead.</p>
               <Row label="Working Capital Requirement (25% of turnover)" value={inr(calc.turnoverWcRequirement)} auto />
               <Row label="Borrower's Margin (5% of turnover)" value={inr(calc.turnoverMargin)} auto />
               <Row label="Bank Finance (20% of turnover)" value={inr(calc.turnoverBankFinance)} bold last auto />
@@ -3692,18 +3692,14 @@ function App() {
                 Interest accrues during the {calc.moratoriumMonths}-month moratorium and is added to the loan — EMI is calculated on {inr(calc.tlPrincipalAfterMoratorium)} (not the original {inr(calc.tlAmount)}), once repayment starts. / अधिस्थगन के दौरान ब्याज जुड़ता है, ईएमआई बढ़ी हुई राशि पर गणना होती है।
               </Banner>
             )}
-            <Field label="Monthly Household Income – override" help="Defaults to the Household step's figure; override if needed. / डिफ़ॉल्ट रूप से पारिवारिक चरण का आंकड़ा; आवश्यकता होने पर बदलें।">
-              <NumInput value={emiL1.monthlyHHIncomeOverride} onChange={(v) => setEmiL1({ ...emiL1, monthlyHHIncomeOverride: v })} />
-            </Field>
-            <p className="text-xs text-stone-600 -mt-2 mb-3">Using: {inr(calc.monthlyHHIncome)} unless overridden.</p>
-            <Field label="Monthly Household Expenditure – override">
-              <NumInput value={emiL1.monthlyHHExpenditureOverride} onChange={(v) => setEmiL1({ ...emiL1, monthlyHHExpenditureOverride: v })} />
-            </Field>
-            <p className="text-xs text-stone-600 -mt-2 mb-3">Using: {inr(calc.emiMonthlyHHExpenditureExclEmi)} unless overridden (household expenditure excluding existing EMIs, since those are added back separately below — avoids double-counting).</p>
-            <Field label="Existing Monthly EMI – Bank / Other – override">
-              <NumInput value={emiL1.existingEmiBankOverride} onChange={(v) => setEmiL1({ ...emiL1, existingEmiBankOverride: v })} />
-            </Field>
-            <p className="text-xs text-stone-600 -mt-2 mb-3">Existing EMI – SHG (auto): {inr(calc.existingEmiShg)} · Informal Loan (auto): {inr(calc.existingEmiInformal)}</p>
+            <Card title="Household figures used (auto, from your earlier steps)">
+              <Row label="Monthly Household Income (from projection)" value={inr(calc.monthlyHHIncome)} auto />
+              <Row label="Monthly Household Expenditure (excluding EMIs)" value={inr(calc.emiMonthlyHHExpenditureExclEmi)} auto />
+              <Row label="Existing EMI – Bank / Other (from Section E)" value={inr(num(credit.bankLoanEmi))} auto />
+              <Row label="Existing EMI – SHG (from Section E)" value={inr(calc.existingEmiShg)} auto />
+              <Row label="Existing EMI – Informal Loan (from Section E)" value={inr(calc.existingEmiInformal)} auto last />
+            </Card>
+            <p className="text-xs text-stone-600 mb-3">These figures cannot be overridden here. To change one, correct it in its own step (Section E, Step 3 or Step 5) — everything updates automatically. / ये आंकड़े यहाँ बदले नहीं जा सकते; जिस चरण में भरे हैं वहीं सुधारें।</p>
 
             <SubHeading>L2. Auto-Calculated EMI & Feasibility / स्वतः गणना की गई ईएमआई</SubHeading>
             <Card>

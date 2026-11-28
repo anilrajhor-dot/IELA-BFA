@@ -99,11 +99,15 @@ function speakSeg(){
  mark();
  const my=++token,v=pickVoice(),text=(viaHindi&&v)?G2D(list[seg]):list[seg];
 {const q=new URLSearchParams(location.search).get('lang');const k={en:0,hi:1,pa:2}[q];if(k)setLang(k)}
- const next=()=>{if(my!==token||!playing)return;seg++;speakSeg()};
+ let done=false,wd=null;
+ const next=()=>{if(done)return;done=true;clearTimeout(wd);if(my!==token||!playing)return;seg++;setTimeout(speakSeg,150)};
  if(!v||!window.speechSynthesis){const ms=Math.max(2500,text.split(" ").length*480/parseFloat($("rate").value));setTimeout(next,ms);return}
  const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=parseFloat($("rate").value);
+ window.__u=u; /* keep a reference: some browsers drop the utterance and never fire onend */
  u.onend=next;u.onerror=()=>{if(my===token)setTimeout(next,300)};
- speechSynthesis.speak(u);
+ /* watchdog: if the browser never reports the end of speech, move on anyway */
+ wd=setTimeout(()=>{if(my===token&&playing){try{speechSynthesis.cancel()}catch(e){}next()}},Math.max(6000,text.length*140/u.rate+3000));
+ try{speechSynthesis.speak(u)}catch(e){next()}
 }
 function stop(){token++;try{speechSynthesis.cancel()}catch(e){}}
 function play(){playing=true;$("play").textContent="⏸ Pause";$("msg").textContent=$("voice").value?"":$("msg").textContent;stop();speakSeg()}

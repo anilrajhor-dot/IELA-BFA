@@ -64,7 +64,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.7.4"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "1.7.7"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -178,9 +178,97 @@ function TipLine({ label }) {
   const t = tipFor(label);
   if (!t) return null;
   return (
-    <span className="block text-xs text-amber-800 bg-amber-50 border-l-2 border-amber-600 rounded-r px-2 py-1 mt-0.5 mb-1 leading-snug font-normal">
-      <span className="font-semibold">ℹ Required: </span>{t[1]}<span className="block text-amber-700">{t[2]}</span>
+    <span className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border-l-4 border-amber-600 rounded-r px-2 py-1.5 mt-1 mb-1.5 leading-snug font-normal">
+      <span className="flex-1">
+        <span className="font-semibold">✔ What to write: </span>{t[1]}
+        <span className="block text-amber-800 mt-0.5">{t[2]}</span>
+      </span>
+      <button type="button" aria-label="Listen / सुनें" onClick={(e) => { e.preventDefault(); e.stopPropagation(); speakText(t[2], "hi-IN"); }} className="shrink-0 w-9 h-9 rounded-full bg-amber-600 text-white flex items-center justify-center text-lg">🔊</button>
     </span>
+  );
+}
+const STEP_INTRO = [
+  ["Step 1: Who is the member?", "Write the member's details exactly as on her Aadhaar card. Keep the Aadhaar, PAN and Udyam papers in your hand.", "चरण 1: सदस्य कौन है? सदस्य का विवरण ठीक वैसा लिखें जैसा आधार कार्ड में है। आधार, पैन और उद्यम के कागज़ हाथ में रखें।"],
+  ["Step 2: Her business and loan", "Write about the shop or business, her old loans, and what loan she wants.", "चरण 2: उसका व्यवसाय और ऋण। दुकान या व्यवसाय, पुराने ऋण और कितना ऋण चाहिए, यह लिखें।"],
+  ["Step 3: Sales, expenses and balance sheet", "Write sales, purchases, expenses and what the business owns and owes. Red boxes fill by themselves.", "चरण 3: बिक्री, खर्च और बैलेंस शीट। बिक्री, खरीद, खर्च और व्यवसाय के पास क्या है व क्या देना है, लिखें। लाल खाने अपने-आप भरते हैं।"],
+  ["Step 4: Future sales", "Write how much sale will grow. Give a reason you can explain.", "चरण 4: आगे की बिक्री। बिक्री कितनी बढ़ेगी, लिखें। ऐसा कारण दें जो आप समझा सकें।"],
+  ["Step 5: Her household", "Write family members, family income and family expenses for a year.", "चरण 5: उसका परिवार। परिवार के सदस्य, परिवार की आय और एक साल का खर्च लिखें।"],
+  ["Step 6: Can she repay?", "Nothing to type here. See how much loan she can repay comfortably.", "चरण 6: क्या वह चुका पाएगी? यहाँ कुछ लिखना नहीं है। देखें कि वह कितना ऋण आराम से चुका सकती है।"],
+  ["Step 7: Final report", "Check the result, then print. Take signatures on the hard copies.", "चरण 7: अंतिम रिपोर्ट। नतीजा देखें, फिर प्रिंट करें। प्रिंट पर हस्ताक्षर लें।"],
+];
+const STEP_CLIPS = [
+  [["0", "Before you start / शुरू करने से पहले"], ["1", "Identity / पहचान"]],
+  [["2", "Enterprise & Loan / उद्यम व ऋण"]],
+  [["3a", "Sales & purchases / बिक्री व खरीद"], ["3b", "Expenses / खर्च"], ["3c", "Balance sheet / बैलेंस शीट"]],
+  [["4", "Future sales / आगे की बिक्री"]],
+  [["5", "Household / परिवार"]],
+  [["6", "Can she repay? / चुका पाएगी?"]],
+  [["7", "Report / रिपोर्ट"]],
+];
+function StepVideo({ step, onClose }) {
+  const [lang, setLang] = useState("hi");
+  const [part, setPart] = useState(0);
+  const clips = STEP_CLIPS[step] || [];
+  const cur = clips[Math.min(part, clips.length - 1)];
+  if (!cur) return null;
+  const file = "IELA_" + lang + "_step" + cur[0] + ".mp4";
+  const L = [["en", "English"], ["hi", "हिन्दी"], ["pa", "ਪੰਜਾਬੀ"]];
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-3">
+      <div className="absolute inset-0 bg-black bg-opacity-60" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl overflow-hidden">
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <span className="serif font-bold text-sm">▶ {STEP_INTRO[step][0]}</span>
+          <button onClick={onClose} aria-label="Close" className="text-xl leading-none px-2">✕</button>
+        </div>
+        <div className="p-3">
+          <div className="flex gap-2 mb-2">
+            {L.map(([c, n]) => (
+              <button key={c} onClick={() => setLang(c)} className={"flex-1 py-2 rounded-md text-sm font-semibold border " + (c === lang ? "bg-emerald-900 text-white border-emerald-900" : "bg-white text-emerald-900 border-stone-400")}>{n}</button>
+            ))}
+          </div>
+          {clips.length > 1 && (
+            <div className="flex gap-2 mb-2 overflow-x-auto">
+              {clips.map((c, i) => (
+                <button key={c[0]} onClick={() => setPart(i)} className={"whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border " + (i === part ? "bg-amber-600 text-white border-amber-600" : "bg-white text-stone-700 border-stone-400")}>{i + 1}. {c[1]}</button>
+              ))}
+            </div>
+          )}
+          <video key={file} controls autoPlay playsInline className="w-full rounded-md bg-black" style={{ maxHeight: "50vh" }}>
+            <source src={file} type="video/mp4" />
+            Your browser cannot play this video.
+          </video>
+          <p className="text-xs text-stone-600 mt-2">Slides without sound. Needs internet. Press 🔊 on the step card to hear it. / बिना आवाज़ के स्लाइड। इंटरनेट चाहिए। सुनने के लिए स्टेप कार्ड पर 🔊 दबाएं।</p>
+          {clips.length > 1 && part < clips.length - 1 && (
+            <button onClick={() => setPart(part + 1)} className="mt-2 w-full py-2 rounded-md bg-emerald-900 text-white text-sm font-semibold">Next part / अगला भाग →</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+function StepIntro({ step }) {
+  const [vid, setVid] = useState(false);
+  const t = STEP_INTRO[step];
+  if (!t) return null;
+  return (
+    <div className="no-print bg-white border border-stone-300 rounded-xl p-3 mb-4 shadow-sm">
+      <div className="flex items-center justify-between text-xs font-semibold text-stone-600 mb-1">
+        <span>{step + 1} / {STEPS.length}</span>
+        <span>{Math.round(((step + 1) / STEPS.length) * 100)}% done</span>
+      </div>
+      <div className="h-2 bg-stone-200 rounded-full overflow-hidden mb-3"><div className="h-2 bg-green-700 rounded-full" style={{ width: ((step + 1) / STEPS.length) * 100 + "%" }} /></div>
+      <div className="flex items-start gap-2">
+        <div className="flex-1">
+          <p className="font-bold text-emerald-900 text-base leading-snug">{t[0]}</p>
+          <p className="text-sm text-stone-700 mt-1">{t[1]}</p>
+          <p className="text-sm text-stone-700 mt-1">{t[2]}</p>
+        </div>
+        <button type="button" aria-label="Listen / सुनें" onClick={() => speakText(t[2], "hi-IN")} className="shrink-0 w-11 h-11 rounded-full bg-amber-600 text-white flex items-center justify-center text-xl">🔊</button>
+      </div>
+      <button type="button" onClick={() => setVid(true)} className="mt-3 w-full py-2.5 rounded-lg bg-emerald-900 text-white text-sm font-semibold">▶ Watch this step / इस चरण का वीडियो देखें</button>
+      {vid && <StepVideo step={step} onClose={() => setVid(false)} />}
+    </div>
   );
 }
 function Help({ text }) {
@@ -200,8 +288,9 @@ function Help({ text }) {
 }
 
 function Field({ label, help, mandatory, auto, children }) {
+  const Wrap = children && children.type === SelectInput && isBigChoice(children.props.opts) ? "div" : "label";
   return (
-    <label className="block mb-3">
+    <Wrap className="block mb-3">
       <span className="flex items-center text-sm font-medium text-emerald-900">
         {label}
         {mandatory && <span className="text-red-700 ml-1">★</span>}
@@ -210,7 +299,7 @@ function Field({ label, help, mandatory, auto, children }) {
       </span>
       <TipLine label={label} />
       {children}
-    </label>
+    </Wrap>
   );
 }
 
@@ -362,7 +451,24 @@ function DateInput({ value, onChange }) {
     />
   );
 }
+const OPT_HI = { Yes: "हाँ", No: "नहीं", Owned: "अपना", Rented: "किराये का", Female: "महिला", Male: "पुरुष", Other: "अन्य", Trading: "व्यापार", Manufacturing: "निर्माण", Services: "सेवा", "New Purchase": "नई खरीद", Replacement: "बदलाव", "Term Loan": "टर्म लोन", "Working Capital": "कार्यशील पूंजी", Composite: "मिश्रित", General: "सामान्य", Pucca: "पक्का", "Semi-Pucca": "अर्ध-पक्का", Kutcha: "कच्चा" };
+const isBigChoice = (opts) => Array.isArray(opts) && opts.length <= 4 && opts.every((o) => String(o).length <= 24);
 function SelectInput({ value, onChange, opts }) {
+  if (isBigChoice(opts)) {
+    return (
+      <div role="radiogroup" className="mt-1 grid gap-2" style={{ gridTemplateColumns: opts.length === 4 ? "1fr 1fr" : "repeat(" + opts.length + ", minmax(0, 1fr))" }}>
+        {opts.map((o) => {
+          const on = value === o;
+          return (
+            <button key={o} type="button" role="radio" aria-checked={on} onClick={() => onChange(on ? "" : o)}
+              className={"px-2 py-3 rounded-lg border-2 text-center leading-tight font-semibold text-sm " + (on ? "bg-emerald-900 text-white border-emerald-900" : "bg-white text-emerald-900 border-stone-400")}>
+              {on ? "✔ " : ""}{o}{OPT_HI[o] ? <span className="block text-xs font-normal">{OPT_HI[o]}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
   return (
     <select
       value={value}
@@ -3226,6 +3332,7 @@ function App() {
         @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
         .serif { font-family: 'Source Serif 4', serif; }
         .mono { font-family: 'IBM Plex Mono', monospace; }
+        input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; min-height: 44px; }
         @media print {
           .no-print { display: none !important; }
           .print-area { box-shadow: none !important; }
@@ -3294,6 +3401,7 @@ function App() {
       </div>
 
       <div className="max-w-md mx-auto p-4 pb-40">
+        <StepIntro step={step} />
         {step === 0 && (
           <section>
             <h2 className="serif text-xl font-bold mb-1">A/B. SHG & Member Identification / सदस्य पहचान</h2>

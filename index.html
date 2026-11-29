@@ -67,7 +67,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.9.2"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "1.9.3"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -502,61 +502,107 @@ function RepayCalendar({ calc, loanF, tl, who, onClose }) {
   );
 }
 
+// [topic, question, correct, [wrong1, wrong2], why]
 const QUIZ = [
-  ["Which number must be entered for Udyam?", "Udyam registration number", ["Udyam registration number", "GST number only", "Ration card number"]],
-  ["Is GST compulsory in the form?", "No, it is optional", ["Yes, always", "No, it is optional", "Only for loans above 1 lakh"]],
-  ["Name of the member must be exactly as in", "Aadhaar card", ["Aadhaar card", "Voter ID nickname", "School name"]],
-  ["Mobile number should be the one linked to", "Aadhaar", ["Aadhaar", "Neighbour", "Any shop"]],
-  ["CIBIL score below 650 means", "Not eligible, no need to fill", ["Not eligible, no need to fill", "Loan is sure", "Add more papers"]],
-  ["No credit history is written as", "NTC", ["NTC", "ZERO LOAN", "NA"]],
-  ["Maximum moratorium period allowed is", "6 months", ["6 months", "2 years", "10 years"]],
-  ["Quoted price should be", "Cost + transport + installation", ["Cost + transport + installation", "Only machine cost", "Cost + profit"]],
-  ["Before starting another unit you must", "Export Data and print first", ["Export Data and print first", "Delete the form", "Skip printing"]],
-  ["Hard copies of the application must be", "Signed, documents self-certified", ["Signed, documents self-certified", "Left blank", "Sent unsigned"]],
-  ["Money customers still owe you for goods sold on credit", "Sundry debtors", ["Sundry debtors", "Sundry creditors", "Drawings"]],
-  ["Money you owe suppliers for goods bought on credit", "Sundry creditors", ["Sundry creditors", "Sundry debtors", "Security deposit"]],
+  ["Identity", "Udyam: which number must be entered? / उद्यम: कौन सा नंबर भरना है?", "Udyam registration number / उद्यम पंजीकरण नंबर", ["GST number only / केवल जीएसटी नंबर", "Ration card number / राशन कार्ड नंबर"], "Udyam is mandatory. Enter its number. / उद्यम अनिवार्य है। उसका नंबर भरें।"],
+  ["Identity", "Is GST compulsory in the form? / क्या फ़ॉर्म में जीएसटी ज़रूरी है?", "No, optional / नहीं, वैकल्पिक", ["Yes, always / हाँ, हमेशा", "Only above ₹1 lakh / केवल ₹1 लाख से ऊपर"], "GST and Shop & Establishment are not compulsory. / जीएसटी और शॉप एक्ट अनिवार्य नहीं।"],
+  ["Identity", "Member name must be exactly as in / सदस्य का नाम ठीक वैसा जैसा", "Aadhaar card / आधार कार्ड", ["Voter ID nickname / वोटर आईडी का छोटा नाम", "School name / स्कूल का नाम"], "Spelling and order must match Aadhaar. / वर्तनी और क्रम आधार जैसा हो।"],
+  ["Identity", "Mobile number should be linked to / मोबाइल नंबर जुड़ा होना चाहिए", "Aadhaar / आधार से", ["A neighbour / पड़ोसी से", "Any shop / किसी दुकान से"], "Use the Aadhaar-linked mobile. / आधार से जुड़ा मोबाइल दें।"],
+  ["Identity", "Date of birth must tally with / जन्मतिथि मिलनी चाहिए", "Aadhaar and PAN / आधार और पैन", ["School book only / केवल स्कूल कॉपी", "Any guess / अंदाज़ा"], "A difference will block progress. / अंतर होने पर आगे नहीं बढ़ेंगे।"],
+  ["Identity", "CIBIL score below 650 means / सिबिल स्कोर 650 से कम का मतलब", "Not eligible, no need to fill / पात्र नहीं, आवेदन भरना ज़रूरी नहीं", ["Loan is sure / ऋण पक्का", "Add more papers / और कागज़ जोड़ें"], "Check score in Google Pay or any UPI app. / स्कोर गूगल पे या यूपीआई ऐप में देखें।"],
+  ["Identity", "No credit history is written as / कोई क्रेडिट इतिहास न हो तो लिखें", "NTC", ["ZERO LOAN", "NA"], "Write NTC for 0, 1 or -1. / 0, 1 या -1 के लिए NTC लिखें।"],
+  ["Identity", "Which loan details to enter: last or highest? / कौन सा ऋण लिखें: आख़िरी या सबसे बड़ा?", "Both are asked separately / दोनों अलग-अलग पूछे हैं", ["Only the last / केवल आख़िरी", "Neither / कोई नहीं"], "Enter each in its own box. / हर एक अपने खाने में भरें।"],
+  ["Enterprise", "Enterprise name, start date and address should match / उद्यम का नाम, शुरू की तारीख और पता मिलें", "Udyam card / उद्यम कार्ड", ["Neighbour's shop / पड़ोसी की दुकान", "Bank manager's wish / बैंक मैनेजर की इच्छा"], "Name may be personal or business, as on the card. / नाम निजी या व्यवसाय का, कार्ड जैसा।"],
+  ["Enterprise", "Maximum moratorium allowed / अधिकतम मोरेटोरियम", "6 months / 6 महीने", ["2 years / 2 साल", "10 years / 10 साल"], "Moratorium is the payment-free period. / मोरेटोरियम बिना किस्त वाली अवधि है।"],
+  ["Enterprise", "Quoted price should be / कोटेशन की कीमत होनी चाहिए", "Cost + transport + installation / लागत + ढुलाई + लगवाई", ["Only machine cost / केवल मशीन की कीमत", "Cost + profit / लागत + मुनाफ़ा"], "Total cost to get the machine working. / मशीन चालू होने तक का पूरा खर्च।"],
+  ["Enterprise", "Plant & machinery differs from tools because / प्लांट-मशीनरी औज़ार से अलग है क्योंकि", "Machinery is big, long-life equipment / मशीनरी बड़े, लंबे समय के उपकरण हैं", ["It is cheaper / यह सस्ती है", "No difference / कोई अंतर नहीं"], "Small hand tools go under tools. / छोटे हाथ के औज़ार 'औज़ार' में।"],
+  ["Enterprise", "Land and building to be entered only if / ज़मीन-भवन तभी भरें जब", "Used only for business / केवल व्यवसाय के लिए हो", ["It is the home / घर हो", "Rented out / किराये पर दिया हो"], "Business-only property. / केवल व्यवसाय की संपत्ति।"],
+  ["Finance", "High, Normal and Lean periods mean / हाई, नॉर्मल, लीन अवधि का मतलब", "Best, average and low sale months / सबसे अच्छी, औसत, कम बिक्री के महीने", ["Three loans / तीन ऋण", "Three shops / तीन दुकानें"], "Months of all three should add to 12. / तीनों के महीने मिलकर 12 हों।"],
+  ["Finance", "Sale can be entered as / बिक्री भर सकते हैं", "Daily OR monthly / रोज़ या महीने की", ["Only yearly / केवल सालाना", "Only daily / केवल रोज़"], "Use whichever the member knows better. / जो सदस्य को बेहतर पता हो वही।"],
+  ["Finance", "Money customers still owe you for goods sold on credit / उधार बेचे माल का ग्राहकों पर बकाया", "Sundry debtors / सन्ड्री देनदार", ["Sundry creditors / सन्ड्री लेनदार", "Drawings / निकासी"], "Debtors owe you. / देनदार आपको देते हैं।"],
+  ["Finance", "Money you owe suppliers for goods bought on credit / उधार खरीदे माल का आपका बकाया", "Sundry creditors / सन्ड्री लेनदार", ["Sundry debtors / सन्ड्री देनदार", "Security deposit / सिक्योरिटी जमा"], "Creditors are paid by you. / लेनदारों को आप देते हैं।"],
+  ["Finance", "Cost of goods sold equals / बेचे माल की लागत =", "Opening stock + purchases − closing stock / शुरुआती स्टॉक + खरीद − अंतिम स्टॉक", ["Sales − expenses / बिक्री − खर्च", "Only purchases / केवल खरीद"], "It is the cost of what was actually sold. / जो बिका उसकी लागत।"],
+  ["Finance", "Cash in hand is shown as on / हाथ की नकदी किस तारीख की", "Balance-sheet date / बैलेंस शीट की तारीख", ["Loan date / ऋण की तारीख", "Any date / कोई भी तारीख"], "Count cash on that date. / उसी तारीख की नकदी।"],
+  ["Finance", "Growth figures are labelled / ग्रोथ के आंकड़े कहलाते हैं", "Current estimated and following year / चालू अनुमानित और अगला वर्ष", ["Last decade / पिछला दशक", "Not needed / ज़रूरी नहीं"], "Give a justified exact figure. / उचित, सटीक आंकड़ा दें।"],
+  ["Household", "Household loan EMI should match / घर के ऋण की किस्त मिले", "Section E loan details / खंड E के ऋण विवरण से", ["Nothing / किसी से नहीं", "Shop rent / दुकान किराया"], "Any difference pops up with a Fix it button. / अंतर आने पर 'ठीक करें' बटन दिखेगा।"],
+  ["Loan", "A good DSCR is / अच्छा डीएससीआर", "Above 1.5 / 1.5 से ऊपर", ["Below 1 / 1 से नीचे", "Exactly 0 / ठीक 0"], "Below 1 means EMIs cannot be paid. / 1 से कम यानी किस्त नहीं भर पाएंगे।"],
+  ["Loan", "Safe EMI capacity is / सुरक्षित किस्त क्षमता है", "Half of monthly surplus / मासिक बचत का आधा", ["Full monthly income / पूरी मासिक आय", "Twice the surplus / बचत का दोगुना"], "The other half is kept as a cushion. / बाकी आधा सुरक्षा के लिए।"],
+  ["Loan", "If the bank rate is higher, EMI will be / ब्याज दर ज़्यादा हो तो किस्त", "Higher / ज़्यादा", ["Lower / कम", "Same / वही"], "Try the What-if sliders in Step 6. / चरण 6 में 'अगर ऐसा हो' स्लाइडर आज़माएं।"],
+  ["Papers", "Before another unit you must / दूसरी इकाई से पहले ज़रूर करें", "Export Data and print / डेटा एक्सपोर्ट और प्रिंट", ["Delete the form / फ़ॉर्म मिटाएं", "Skip printing / प्रिंट छोड़ें"], "Data can be modified any time. / डेटा कभी भी बदल सकते हैं।"],
+  ["Papers", "Hard copies must be / हार्ड कॉपी होनी चाहिए", "Signed, documents self-certified / हस्ताक्षरित, दस्तावेज़ स्वयं सत्यापित", ["Left blank / खाली", "Sent unsigned / बिना हस्ताक्षर"], "Sign every page needed. / ज़रूरी हर पन्ने पर हस्ताक्षर।"],
+  ["Papers", "Security deposit means / सिक्योरिटी डिपॉज़िट का मतलब", "Money kept with a landlord or supplier / मकान मालिक या सप्लायर के पास रखा पैसा", ["Loan taken / लिया ऋण", "Profit / मुनाफ़ा"], "It is an asset of the business. / यह व्यवसाय की संपत्ति है।"],
+  ["Papers", "Documents need to be / दस्तावेज़ होने चाहिए", "Self-certified copies / स्वयं सत्यापित प्रतियां", ["Unsigned photos / बिना हस्ताक्षर फोटो", "Verbal only / केवल ज़ुबानी"], "Write 'self-certified' and sign. / 'स्वयं सत्यापित' लिखकर हस्ताक्षर करें।"],
 ];
+const QTOPICS = ["All", "Identity", "Enterprise", "Finance", "Household", "Loan", "Papers"];
+function shuf(a) { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
 function QuizPanel({ onClose, who }) {
+  const [mode, setMode] = useState("");
+  const [topic, setTopic] = useState("All");
+  const [list, setList] = useState([]);
   const [i, setI] = useState(0);
   const [sc, setSc] = useState(0);
   const [pick, setPick] = useState("");
+  const [opts, setOpts] = useState([]);
   const [name, setName] = useState(who || "");
-  const fin = i >= QUIZ.length;
-  const pass = fin && sc >= Math.ceil(QUIZ.length * 0.7);
-  const q = QUIZ[i];
+  const begin = (m) => {
+    const pool = QUIZ.filter((q) => m === "test" || topic === "All" || q[0] === topic);
+    const L = shuf(pool).slice(0, m === "test" ? 10 : pool.length);
+    setList(L); setMode(m); setI(0); setSc(0); setPick(""); setOpts(shuf([L[0][2], ...L[0][3]]));
+  };
+  const go = () => {
+    const n = i + 1; setPick(""); setI(n);
+    if (n < list.length) setOpts(shuf([list[n][2], ...list[n][3]]));
+  };
+  const fin = mode && i >= list.length;
+  const total = list.length;
+  const pass = mode === "test" && fin && sc >= Math.ceil(total * 0.7);
+  const q = list[i];
   const cert = () => {
     const w = window.open("", "_blank");
     if (!w) { alert("Allow pop-ups to see the certificate. / प्रमाणपत्र देखने के लिए पॉप-अप की अनुमति दें।"); return; }
-    w.document.write("<html><body style='font-family:serif;text-align:center;padding:40px;border:10px double #065f46;margin:20px'><h1 style='color:#065f46'>Certificate of Completion<br>पूर्णता प्रमाणपत्र</h1><p>This is to certify that / प्रमाणित किया जाता है कि</p><h2>" + (name || "Vitta Sakhi").replace(/[<>&]/g, "") + "</h2><p>has passed the IELA Credit Advisor knowledge quiz with " + sc + " out of " + QUIZ.length + " marks.<br>ने आईईएलए क्रेडिट एडवाइज़र प्रश्नोत्तरी " + sc + "/" + QUIZ.length + " अंकों से उत्तीर्ण की।</p><p>" + new Date().toLocaleDateString("en-IN") + "</p><p style='margin-top:40px'>IELA Credit Advisor – DAY-NRLM</p><script>setTimeout(function(){print()},400)<\/script></body></html>");
+    w.document.write("<html><body style='font-family:serif;text-align:center;padding:40px;border:10px double #065f46;margin:20px'><h1 style='color:#065f46'>Certificate of Completion<br>पूर्णता प्रमाणपत्र</h1><p>This is to certify that / प्रमाणित किया जाता है कि</p><h2>" + (name || "Vitta Sakhi").replace(/[<>&]/g, "") + "</h2><p>has passed the IELA Credit Advisor knowledge quiz with " + sc + " out of " + total + " marks.<br>ने आईईएलए क्रेडिट एडवाइज़र प्रश्नोत्तरी " + sc + "/" + total + " अंकों से उत्तीर्ण की।</p><p>" + new Date().toLocaleDateString("en-IN") + "</p><p style='margin-top:40px'>IELA Credit Advisor – DAY-NRLM</p><script>setTimeout(function(){print()},400)<\/script></body></html>");
     w.document.close();
   };
   return (
     <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-3">
       <div className="absolute inset-0 bg-black bg-opacity-60" onClick={onClose} />
       <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "88vh" }}>
-        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between"><span className="serif font-bold text-sm">🎓 Teach-me quiz / सीखो प्रश्नोत्तरी</span><button onClick={onClose} className="text-xl px-2">✕</button></div>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between"><span className="serif font-bold text-sm">🎓 Quiz / प्रश्नोत्तरी</span><button onClick={onClose} className="text-xl px-2">✕</button></div>
         <div className="p-3 overflow-y-auto flex-1">
-          {!fin ? (
+          {!mode && (
             <div>
-              <p className="text-xs text-stone-600 mb-1">Question {i + 1} of {QUIZ.length} · Score {sc}</p>
-              <p className="font-bold text-stone-800 mb-2">{q[0]}</p>
-              {q[2].map((o) => (
-                <button key={o} disabled={!!pick} onClick={() => setPick(o)} className={"w-full text-left py-2.5 px-3 rounded-lg border-2 mb-2 text-sm font-semibold " + (!pick ? "bg-white border-stone-300" : o === q[1] ? "bg-green-100 border-green-700" : o === pick ? "bg-red-100 border-red-600" : "bg-white border-stone-300")}>{o}</button>
+              <p className="text-sm font-bold text-stone-800 mb-2">Choose / चुनें</p>
+              <p className="text-xs text-stone-600 mb-1">Practice topic / अभ्यास का विषय:</p>
+              <div className="flex flex-wrap gap-1.5 mb-2">{QTOPICS.map((t) => <button key={t} onClick={() => setTopic(t)} className={"px-3 py-1.5 rounded-full text-xs font-semibold border " + (t === topic ? "bg-amber-600 text-white border-amber-600" : "bg-white text-stone-700 border-stone-400")}>{t}</button>)}</div>
+              <button onClick={() => begin("practice")} className="w-full py-3 rounded-lg bg-amber-600 text-white text-sm font-semibold mb-2">✏️ Practice mode / अभ्यास (no marks, with answers / बिना अंक, उत्तर सहित)</button>
+              <button onClick={() => begin("test")} className="w-full py-3 rounded-lg bg-emerald-900 text-white text-sm font-semibold">🏅 Test for certificate / प्रमाणपत्र की परीक्षा (10 questions, pass 70%)</button>
+              <p className="text-xs text-stone-500 mt-2">{QUIZ.length} questions in all. Test picks 10 at random each time. / कुल {QUIZ.length} प्रश्न। परीक्षा हर बार 10 अलग प्रश्न चुनती है।</p>
+            </div>
+          )}
+          {mode && !fin && q && (
+            <div>
+              <p className="text-xs text-stone-600 mb-1">{mode === "test" ? "Test / परीक्षा" : "Practice / अभ्यास"} · {i + 1} / {total} · {q[0]}{mode === "test" ? " · Score " + sc : ""}</p>
+              <p className="font-bold text-stone-800 mb-2">{q[1]}</p>
+              {opts.map((o) => (
+                <button key={o} disabled={!!pick} onClick={() => { setPick(o); if (o === q[2]) setSc(sc + 1); }} className={"w-full text-left py-2.5 px-3 rounded-lg border-2 mb-2 text-sm font-semibold " + (!pick ? "bg-white border-stone-300" : o === q[2] ? "bg-green-100 border-green-700" : o === pick ? "bg-red-100 border-red-600" : "bg-white border-stone-300")}>{o}</button>
               ))}
               {pick && (
                 <div>
-                  <p className={"text-sm font-bold mb-2 " + (pick === q[1] ? "text-green-800" : "text-red-700")}>{pick === q[1] ? "Correct! / सही!" : "Right answer / सही उत्तर: " + q[1]}</p>
-                  <button onClick={() => { if (pick === q[1]) setSc(sc + 1); setPick(""); setI(i + 1); }} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Next / आगे</button>
+                  <p className={"text-sm font-bold " + (pick === q[2] ? "text-green-800" : "text-red-700")}>{pick === q[2] ? "Correct! / सही!" : "Right answer / सही उत्तर: " + q[2]}</p>
+                  <p className="text-xs text-stone-700 bg-amber-50 border-l-4 border-amber-600 rounded-r px-2 py-1 my-2">{q[4]}</p>
+                  <button onClick={go} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">{i + 1 < total ? "Next / आगे" : "Finish / समाप्त"}</button>
                 </div>
               )}
+              <button onClick={() => setMode("")} className="mt-3 text-xs text-stone-600 underline">Stop and go back / रोकें और वापस जाएं</button>
             </div>
-          ) : (
+          )}
+          {fin && (
             <div className="text-center">
-              <p className="text-3xl mb-1">{pass ? "🎉" : "📘"}</p>
-              <p className="font-bold text-lg">{sc} / {QUIZ.length}</p>
-              <p className="text-sm mb-3">{pass ? "Passed! You may get your certificate. / उत्तीर्ण! आप प्रमाणपत्र ले सकती हैं।" : "Pass mark is 70 percent. Watch the step videos and try again. / उत्तीर्ण अंक 70 प्रतिशत है। वीडियो देखकर फिर कोशिश करें।"}</p>
+              <p className="text-3xl mb-1">{mode === "practice" ? "👍" : pass ? "🎉" : "📘"}</p>
+              <p className="font-bold text-lg">{sc} / {total}</p>
+              <p className="text-sm mb-3">{mode === "practice" ? "Good practice! Try the test when ready. / अच्छा अभ्यास! तैयार हों तो परीक्षा दें।" : pass ? "Passed! You may get your certificate. / उत्तीर्ण! आप प्रमाणपत्र ले सकती हैं।" : "Pass mark is 70 percent. Practice and try again. / उत्तीर्ण अंक 70 प्रतिशत। अभ्यास करके फिर कोशिश करें।"}</p>
               {pass && <div><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name / आपका नाम" className="w-full border border-stone-400 rounded px-2 py-2 text-sm mb-2" /><button onClick={cert} className="w-full py-2.5 rounded-md bg-amber-600 text-white text-sm font-semibold mb-2">🏅 Certificate / प्रमाणपत्र</button></div>}
-              <button onClick={() => { setI(0); setSc(0); setPick(""); }} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Try again / फिर से</button>
+              <button onClick={() => setMode("")} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Back to menu / मेन्यू पर वापस</button>
             </div>
           )}
         </div>
@@ -4073,7 +4119,7 @@ function App() {
           <button type="button" onClick={() => setPlannerOpen(true)} className="py-2.5 rounded-lg bg-white border-2 border-emerald-900 text-emerald-900 text-sm font-semibold">👥 My Members<br /><span className="text-xs font-normal">मेरे सदस्य · {doneCount} done</span></button>
           <button type="button" onClick={() => setScanOpen(true)} className="py-2.5 rounded-lg bg-white border-2 border-amber-600 text-amber-800 text-sm font-semibold">📷 Scan Aadhaar / PAN<br /><span className="text-xs font-normal">कार्ड स्कैन करें</span></button>
         </div>
-        <button type="button" onClick={() => setQuizOpen(true)} className="no-print w-full mb-3 py-2 rounded-lg bg-white border-2 border-stone-400 text-stone-800 text-sm font-semibold">🎓 Teach-me quiz &amp; certificate / सीखो प्रश्नोत्तरी और प्रमाणपत्र</button>
+        <button type="button" onClick={() => setQuizOpen(true)} className="no-print w-full mb-3 py-2 rounded-lg bg-white border-2 border-stone-400 text-stone-800 text-sm font-semibold">🎓 Quiz, practice &amp; certificate / प्रश्नोत्तरी, अभ्यास और प्रमाणपत्र</button>
         <StepIntro step={step} />
         {step === 0 && (
           <section>

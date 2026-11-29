@@ -67,7 +67,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.9.0"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "1.9.1"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -185,13 +185,28 @@ function useUiLang() {
   useEffect(() => { LANG_SUBS.push(setL); return () => { const i = LANG_SUBS.indexOf(setL); if (i >= 0) LANG_SUBS.splice(i, 1); }; }, []);
   return l;
 }
+const SPK = { subs: [], on: false };
+function spkSet(v) { SPK.on = v; SPK.subs.forEach((f) => f(v)); }
+function stopSpeak() { try { speechSynthesis.cancel(); } catch (e) {} spkSet(false); }
+function SpeakBtn({ getArgs, size, label }) {
+  const [on, setOn] = useState(false);
+  const mine = useRef(false);
+  useEffect(() => { const f = (v) => { if (!v) { mine.current = false; } setOn(v && mine.current); }; SPK.subs.push(f); return () => { const i = SPK.subs.indexOf(f); if (i >= 0) SPK.subs.splice(i, 1); stopSpeakIfMine(); }; }, []);
+  const stopSpeakIfMine = () => { if (mine.current) stopSpeak(); };
+  const click = (e) => {
+    if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
+    if (on) { stopSpeak(); return; }
+    const a = getArgs(); mine.current = true; speakIn(a[0], a[1]); setOn(true);
+  };
+  return <button type="button" aria-label={on ? "Stop / रोकें" : "Listen / सुनें"} onClick={click} className={"shrink-0 rounded-full text-white flex items-center justify-center " + (size || "w-9 h-9 text-lg") + (on ? " bg-red-600" : " bg-amber-600")}>{on ? "⏹" : "🔊"}</button>;
+}
 function speakIn(text, lang) {
   try {
     speechSynthesis.cancel();
     const { v, hi } = pickNarrVoice(lang);
     if (!v) { alert(lang === "en" ? "No English voice on this phone." : "No Hindi voice on this phone. / इस फ़ोन में आवाज़ नहीं है।"); return; }
     const u = new SpeechSynthesisUtterance(hi ? G2D(text) : text);
-    u.voice = v; u.lang = v.lang; u.rate = 0.95; window.__su = u; speechSynthesis.speak(u);
+    u.voice = v; u.lang = v.lang; u.rate = 0.95; window.__su = u; u.onend = () => { if (window.__su === u) spkSet(false); }; u.onerror = () => { if (window.__su === u) spkSet(false); }; speechSynthesis.speak(u);
   } catch (e) {}
 }
 function LangPick() {
@@ -703,7 +718,7 @@ function TipLine({ label }) {
         <span className="font-semibold">✔ What to write: </span>{t[1]}
         {second && <span className="block text-amber-800 mt-0.5">{second}</span>}
       </span>
-      <button type="button" aria-label="Listen / सुनें" onClick={(e) => { e.preventDefault(); e.stopPropagation(); speakIn(spoken, lang === "pa" && !t[3] ? "hi" : lang); }} className="shrink-0 w-9 h-9 rounded-full bg-amber-600 text-white flex items-center justify-center text-lg">🔊</button>
+      <SpeakBtn getArgs={() => [spoken, lang === "pa" && !t[3] ? "hi" : lang]} />
     </span>
   );
 }
@@ -857,7 +872,7 @@ function StepIntro({ step }) {
           {lang === "hi" && <p className="text-sm text-stone-700 mt-1">{t[2]}</p>}
           {lang === "pa" && <p className="text-sm text-stone-700 mt-1">{STEP_INTRO_PA[step]}</p>}
         </div>
-        <button type="button" aria-label="Listen / सुनें" onClick={() => speakIn(lang === "en" ? t[1] : lang === "hi" ? t[2] : STEP_INTRO_PA[step], lang)} className="shrink-0 w-11 h-11 rounded-full bg-amber-600 text-white flex items-center justify-center text-xl">🔊</button>
+        <SpeakBtn size="w-11 h-11 text-xl" getArgs={() => [lang === "en" ? t[1] : lang === "hi" ? t[2] : STEP_INTRO_PA[step], lang]} />
       </div>
       <button type="button" onClick={() => { try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch (e) {} setVid(true); }} className="mt-3 w-full py-2.5 rounded-lg bg-emerald-900 text-white text-sm font-semibold">▶ Watch this step / इस चरण का वीडियो देखें</button>
       {vid && <StepVideo step={step} onClose={() => setVid(false)} />}

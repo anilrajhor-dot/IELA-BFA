@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#064e3b">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>IELA Credit Advisor — DAY-NRLM Enterprise Loan Business Analysis</title>
@@ -17,6 +19,7 @@
     font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
   }
 </style>
+<script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
 </head>
 <body>
 <div id="root">
@@ -64,7 +67,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.7.9"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "1.9.0"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -201,6 +204,493 @@ function LangPick() {
     </div>
   );
 }
+// ================= v1.8.0 features =================
+const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छः": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "बीस": 20, "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
+  "ਇੱਕ": 1, "ਦੋ": 2, "ਤਿੰਨ": 3, "ਚਾਰ": 4, "ਪੰਜ": 5, "ਛੇ": 6, "ਸੱਤ": 7, "ਅੱਠ": 8, "ਨੌਂ": 9, "ਦਸ": 10, "ਵੀਹ": 20, "ਤੀਹ": 30, "ਚਾਲੀ": 40, "ਪੰਜਾਹ": 50,
+  ek: 1, do: 2, teen: 3, char: 4, paanch: 5, panch: 5, chhe: 6, saat: 7, aath: 8, nau: 9, das: 10, bees: 20, tees: 30, chalis: 40, pachas: 50 };
+const NUMM = { hundred: 100, sau: 100, "सौ": 100, "ਸੌ": 100, thousand: 1000, hazar: 1000, hazaar: 1000, "हज़ार": 1000, "हजार": 1000, "ਹਜ਼ਾਰ": 1000, lakh: 100000, lac: 100000, lakhs: 100000, "लाख": 100000, "ਲੱਖ": 100000, crore: 10000000, "करोड़": 10000000 };
+function parseSpokenNumber(transcript) {
+  let t = String(transcript).replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).replace(/[੦-੯]/g, (d) => "੦੧੨੩੪੫੬੭੮੯".indexOf(d)).replace(/,/g, "").replace(/rupees?|rs\.?|रुपये|रुपए|ਰੁਪਏ/gi, " ").toLowerCase();
+  let total = 0, cur = 0, any = false;
+  for (const w of t.split(/\s+/).filter(Boolean)) {
+    if (/^\d+(\.\d+)?$/.test(w)) { cur += parseFloat(w); any = true; }
+    else if (NUMW[w] !== undefined) { cur += NUMW[w]; any = true; }
+    else if (NUMM[w] !== undefined) { const m = NUMM[w]; any = true; if (m === 100) cur = (cur || 1) * 100; else { total += (cur || 1) * m; cur = 0; } }
+  }
+  return any ? String(total + cur) : "";
+}
+function recordDone(key) {
+  try {
+    const d = JSON.parse(localStorage.getItem("ielaDone") || '{"keys":[]}');
+    if (d.keys.includes(key)) return null;
+    d.keys.push(key); localStorage.setItem("ielaDone", JSON.stringify(d));
+    return d.keys.length;
+  } catch (e) { return null; }
+}
+const BADGES = [[1, "🌱 First Application / पहला आवेदन"], [5, "⭐ Rising Vitta Sakhi / उभरती वित्त सखी"], [10, "🏅 Credit Champion / क्रेडिट चैंपियन"], [25, "🏆 Loan Star / ऋण स्टार"]];
+const badgeFor = (n) => BADGES.filter((b) => n >= b[0]).pop();
+
+function ReadinessCard({ calc, issues, blockers, cibilRaw }) {
+  if (!(calc.loanReq > 0 || calc.calculatedEmi > 0)) return null;
+  const cib = /^-?\d+$/.test(cibilRaw) ? parseInt(cibilRaw, 10) : null;
+  const R = []; let score = 100;
+  const add = (pts, title, fix) => { score -= pts; R.push({ pts, title, fix }); };
+  const lowCibil = cib !== null && cib > 1 && cib < 650;
+  if (lowCibil) add(60, "CIBIL score " + cib + " is below 650", "Not eligible now. Ask the member to clear dues on time and check again after some months.");
+  else if (cib !== null && cib > 1 && cib < 700) add(12, "CIBIL score " + cib + " is only fair", "Pay all EMIs on time. A score above 700 helps approval.");
+  else if ((cib !== null && cib <= 1) || /ntc/i.test(cibilRaw)) add(4, "No credit history (NTC)", "Start with a modest loan and repay on time to build a score.");
+  else if (cibilRaw === "") add(10, "CIBIL score not entered", "Check the score in Google Pay or any UPI app and enter it.");
+  if (calc.dscr > 0 && calc.dscr < 1) add(25, "Repayment cover (DSCR " + calc.dscr.toFixed(2) + ") is below 1", "Reduce the loan amount or lengthen the repayment period.");
+  else if (calc.dscr >= 1 && calc.dscr < 1.5) add(10, "Repayment cover (DSCR " + calc.dscr.toFixed(2) + ") is thin", "A slightly smaller loan or longer period will make it safer.");
+  if (calc.foir > 60) add(10, "Too much of income already goes to EMIs (" + pct(calc.foir) + ")", "Reduce the loan or clear a small existing loan first.");
+  blockers.forEach((b) => add(15, b.title, b.fix));
+  issues.filter((x) => x.tone === "danger" && !blockers.some((b) => b.title === x.title) && !R.some((r) => r.title === x.title)).forEach((x) => add(10, x.title, x.fix));
+  issues.filter((x) => x.tone === "warn" && !blockers.some((b) => b.title === x.title)).slice(0, 3).forEach((x) => add(3, x.title, x.fix));
+  score = Math.max(0, Math.min(100, score));
+  const level = lowCibil || score < 50 ? "red" : score < 75 ? "yellow" : "green";
+  const C = { red: ["bg-red-700", "Likely to be REJECTED / अस्वीकार होने की संभावना"], yellow: ["bg-amber-500", "Needs improvement / सुधार चाहिए"], green: ["bg-green-700", "Good chance / अच्छी संभावना"] }[level];
+  const top = [...R].sort((a, b) => b.pts - a.pts).slice(0, 2);
+  return (
+    <div className="no-print bg-white border-2 border-stone-300 rounded-xl p-3 mb-4">
+      <p className="text-xs font-semibold text-stone-600 mb-2">Will the bank say yes? / क्या बैंक हाँ कहेगा?</p>
+      <div className="flex items-center gap-3 mb-2">
+        <div className="flex flex-col gap-1.5 bg-stone-800 rounded-lg p-1.5">
+          {["red", "yellow", "green"].map((c) => <span key={c} className={"w-5 h-5 rounded-full " + (c === level ? (c === "red" ? "bg-red-500" : c === "yellow" ? "bg-yellow-400" : "bg-green-500") : "bg-stone-600")} />)}
+        </div>
+        <div>
+          <p className={"inline-block text-white text-sm font-bold rounded px-2 py-0.5 " + C[0]}>{C[1]}</p>
+          <p className="text-xs text-stone-600 mt-1">Score {score}/100</p>
+        </div>
+      </div>
+      {top.length === 0 ? <p className="text-sm text-green-800">No major problem found. / कोई बड़ी समस्या नहीं मिली।</p> : (
+        <div>
+          <p className="text-xs font-semibold text-stone-600 mb-1">Main reasons and how to improve / मुख्य कारण और सुधार:</p>
+          {top.map((r, i) => (
+            <div key={i} className="text-sm bg-stone-50 border-l-4 border-stone-400 rounded-r px-2 py-1.5 mb-1.5">
+              <p className="font-semibold text-stone-800">{i + 1}. {r.title}</p>
+              <p className="text-stone-700">➜ {r.fix}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WhyPanel({ calc }) {
+  const [open, setOpen] = useState("");
+  const L = [
+    ["emi", "Proposed monthly EMI / प्रस्तावित मासिक किस्त", inr(calc.calculatedEmi), "The term loan " + inr(calc.tlAmount) + " is repaid in equal monthly instalments at the interest rate asked, after the moratorium of " + calc.moratoriumMonths + " month(s). Interest keeps adding during the moratorium. / टर्म लोन " + inr(calc.tlAmount) + " बराबर मासिक किस्तों में चुकाया जाता है, " + calc.moratoriumMonths + " महीने की छूट के बाद। छूट में भी ब्याज जुड़ता है।"],
+    ["sur", "Monthly surplus / मासिक बचत", inr(calc.surplusBeforeNewEmi), "Household monthly income minus household monthly expenses minus existing EMIs. This is what is left before the new loan. / घर की मासिक आय में से घर का मासिक खर्च और मौजूदा किस्तें घटाने पर बचा पैसा।"],
+    ["safe", "Safe EMI capacity / सुरक्षित किस्त क्षमता", inr(calc.safeEmiCapacity), "Half (50%) of the monthly surplus. We keep the other half as a cushion for emergencies. / मासिक बचत का आधा (50%)। बाकी आधा आपात स्थिति के लिए रखा जाता है।"],
+    ["max", "Maximum loan affordable / अधिकतम वहन योग्य ऋण", inr(calc.maxEligibleLoan), "The loan whose EMI equals the safe EMI capacity over the repayment period. A bigger loan than this is too heavy to repay. / वह ऋण जिसकी किस्त सुरक्षित किस्त क्षमता के बराबर हो। इससे बड़ा ऋण चुकाना भारी होगा।"],
+    ["dscr", "DSCR (repayment cover) / चुकौती कवर", (calc.dscr || 0).toFixed(2), "Money available for all EMIs divided by all EMIs. Above 1.5 is good, 1 to 1.5 is thin, below 1 means the EMIs cannot be paid. / सभी किस्तों के लिए उपलब्ध पैसा भाग सभी किस्तें। 1.5 से ऊपर अच्छा, 1 से 1.5 कम, 1 से नीचे का मतलब किस्त नहीं चुका सकते।"],
+    ["foir", "FOIR / आय का कितना हिस्सा किस्तों में", pct(calc.foir), "Share of monthly income that goes to all EMIs including the new one. Banks like it below 50 to 60 percent. / मासिक आय का वह हिस्सा जो नई समेत सभी किस्तों में जाता है। बैंक 50 से 60 प्रतिशत से कम पसंद करते हैं।"],
+    ["cogs", "Cost of goods sold / बेचे माल की लागत", inr(calc.cogs || 0), "Opening stock plus purchases minus closing stock. It is the cost of what was actually sold. / शुरुआती स्टॉक + खरीद − अंतिम स्टॉक। यानी जो माल बिका उसकी लागत।"],
+    ["deb", "Sundry debtors / सन्ड्री देनदार", inr(calc.debtorsAuto || 0), "Daily sale multiplied by debtor days. It is the money customers still owe for goods sold on credit. / रोज़ की बिक्री × देनदार दिन। उधार बेचे माल का ग्राहकों से मिलना बाकी पैसा।"],
+    ["cre", "Sundry creditors / सन्ड्री लेनदार", inr(calc.creditorsAuto || 0), "Daily purchases multiplied by supplier days. It is the money you still owe suppliers for goods bought on credit. / रोज़ की खरीद × आपूर्तिकर्ता दिन। उधार लिए माल का आपूर्तिकर्ताओं को देना बाकी पैसा।"],
+  ];
+  return (
+    <div className="no-print bg-white border border-stone-300 rounded-xl p-3 mb-4">
+      <p className="text-xs font-semibold text-stone-600 mb-2">Why this figure? Tap one / यह आंकड़ा क्यों? किसी पर दबाएं</p>
+      {L.map(([k, name, val, why]) => (
+        <div key={k} className="mb-1.5">
+          <button type="button" onClick={() => setOpen(open === k ? "" : k)} className="w-full flex items-center justify-between text-left text-sm bg-stone-50 border border-stone-300 rounded-md px-2 py-2">
+            <span className="font-semibold text-stone-800">{name}</span>
+            <span className="flex items-center gap-2"><b className="text-emerald-900">{val}</b><span className="w-6 h-6 rounded-full bg-amber-600 text-white text-xs flex items-center justify-center">?</span></span>
+          </button>
+          {open === k && <p className="text-sm text-amber-900 bg-amber-50 border-l-4 border-amber-600 rounded-r px-2 py-1.5 mt-1">{why}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ===================== v1.9.0 additions =====================
+function WhatIfPanel({ calc, loanF, tl }) {
+  const base = Math.round(calc.tlAmount || 0);
+  const [amt, setAmt] = useState(null);
+  const [ten, setTen] = useState(null);
+  if (!(base > 0)) return null;
+  const A = amt === null ? base : amt;
+  const T = ten === null ? (num(loanF.tenureMonths) || 36) : ten;
+  const r = num(loanF.interestRate) / 100 / 12;
+  const mor = num(tl.moratoriumMonths);
+  const emi = pmt(A * Math.pow(1 + r, mor), loanF.interestRate, T);
+  const oldEmi = calc.calculatedEmi || 0;
+  const existing = calc.totalExistingEmi || 0;
+  const sur = calc.surplusBeforeNewEmi || 0;
+  const dscr = (existing + emi) > 0 ? (sur + emi + existing) / (existing + emi) : 0;
+  const inc = calc.monthlyHHIncome || 0;
+  const foir = inc > 0 ? ((existing + emi) / inc) * 100 : 0;
+  const lvl = dscr < 1 ? "red" : dscr < 1.5 || foir > 60 ? "yellow" : "green";
+  const L = { red: ["bg-red-700", "Too heavy / बहुत भारी"], yellow: ["bg-amber-500", "Tight / तंग"], green: ["bg-green-700", "Comfortable / आरामदायक"] }[lvl];
+  const max = Math.max(base * 2, 100000);
+  return (
+    <div className="no-print bg-white border-2 border-amber-600 rounded-xl p-3 mb-4">
+      <p className="text-xs font-semibold text-stone-700 mb-2">🎚️ What if? Try other amount or period / अगर ऐसा हो? दूसरी राशि या अवधि आज़माएं</p>
+      <p className="text-xs text-stone-500 mb-2">This is only a trial. Your form is not changed. / यह केवल आज़माइश है, फ़ॉर्म नहीं बदलेगा।</p>
+      <label className="block text-sm font-semibold text-stone-800">Loan amount / ऋण राशि: <span className="text-emerald-900">{inr(A)}</span></label>
+      <input type="range" min="10000" max={max} step="5000" value={A} onChange={(e) => setAmt(Number(e.target.value))} className="w-full mb-2" />
+      <label className="block text-sm font-semibold text-stone-800">Repayment period / चुकौती अवधि: <span className="text-emerald-900">{T} months / महीने</span></label>
+      <input type="range" min="6" max="84" step="3" value={T} onChange={(e) => setTen(Number(e.target.value))} className="w-full mb-2" />
+      <div className="grid grid-cols-3 gap-2 text-center mb-2">
+        <div className="bg-stone-50 rounded p-1.5"><p className="text-xs text-stone-600">EMI / किस्त</p><p className="font-bold text-sm">{inr(emi)}</p></div>
+        <div className="bg-stone-50 rounded p-1.5"><p className="text-xs text-stone-600">DSCR</p><p className="font-bold text-sm">{dscr.toFixed(2)}</p></div>
+        <div className="bg-stone-50 rounded p-1.5"><p className="text-xs text-stone-600">FOIR</p><p className="font-bold text-sm">{pct(foir)}</p></div>
+      </div>
+      <p className={"inline-block text-white text-sm font-bold rounded px-2 py-0.5 " + L[0]}>{L[1]}</p>
+      <p className="text-xs text-stone-600 mt-1">Now in form / अभी फ़ॉर्म में: {inr(oldEmi)} EMI</p>
+      {(amt !== null || ten !== null) && <button type="button" onClick={() => { setAmt(null); setTen(null); }} className="block mt-2 text-xs text-amber-800 font-semibold underline">Reset to form values / फ़ॉर्म वाले मान</button>}
+    </div>
+  );
+}
+
+function Bar({ label, v, max, color }) {
+  const w = max > 0 ? Math.max(2, Math.min(100, (Math.abs(v) / max) * 100)) : 2;
+  return (
+    <div className="flex items-center gap-2 mb-1">
+      <span className="text-xs w-16 text-stone-700 shrink-0">{label}</span>
+      <div className="flex-1 bg-stone-100 rounded h-4 overflow-hidden"><div className={"h-4 " + (v < 0 ? "bg-red-600" : color)} style={{ width: w + "%" }} /></div>
+      <span className="text-xs font-semibold w-20 text-right">{inr(v)}</span>
+    </div>
+  );
+}
+function HealthPicture({ calc }) {
+  if (!(calc.totalSales > 0)) return null;
+  const NM = { high: "High / ज़्यादा", low: "Low / कम", avg: "Average / औसत" };
+  const opexM = (calc.opexOnly || 0) / 12;
+  const P = calc.rows.map((r) => { const cost = (r.totalPurchases / (r.months || 1)) + opexM; return { k: r.key, sale: r.avgMonthlySale, cost, profit: r.avgMonthlySale - cost }; });
+  const mx = Math.max(...P.map((p) => Math.max(p.sale, p.cost)), calc.monthlyHHIncome || 0, calc.monthlyHHExpenditure || 0, 1);
+  return (
+    <div className="no-print bg-white border border-stone-300 rounded-xl p-3 mb-4">
+      <p className="text-xs font-semibold text-stone-700 mb-2">📊 Business health picture / व्यवसाय की सेहत (per month / प्रति माह)</p>
+      {P.map((p) => (
+        <div key={p.k} className="mb-2 border-b border-stone-200 pb-1">
+          <p className="text-xs font-bold text-stone-800">{NM[p.k]}</p>
+          <Bar label="Sale / बिक्री" v={p.sale} max={mx} color="bg-emerald-700" />
+          <Bar label="Cost / खर्च" v={p.cost} max={mx} color="bg-amber-600" />
+          <Bar label="Profit / लाभ" v={p.profit} max={mx} color="bg-sky-700" />
+        </div>
+      ))}
+      <p className="text-xs font-bold text-stone-800">Household / घर</p>
+      <Bar label="Income / आय" v={calc.monthlyHHIncome || 0} max={mx} color="bg-emerald-700" />
+      <Bar label="Expense / खर्च" v={calc.monthlyHHExpenditure || 0} max={mx} color="bg-amber-600" />
+      <p className="text-xs text-stone-500 mt-1">Cost = purchases + running expenses. Red bar = loss. / लागत = खरीद + चालू खर्च। लाल पट्टी = घाटा।</p>
+    </div>
+  );
+}
+
+const BENCH = {
+  Trading: { gm: [12, 22], nm: [4, 10], stock: [15, 45], note: "shops, retail, dealers" },
+  Manufacturing: { gm: [25, 40], nm: [8, 15], stock: [30, 60], note: "making and selling goods" },
+  Services: { gm: [40, 70], nm: [15, 30], stock: [0, 10], note: "salon, repair, tailoring, transport" },
+};
+function BenchmarkCard({ calc, type }) {
+  const b = BENCH[type];
+  if (!b || !(calc.totalSales > 0)) return null;
+  const rows = [
+    ["Gross margin / सकल मार्जिन", calc.grossMargin, b.gm, "%"],
+    ["Net margin / शुद्ध मार्जिन", calc.netMargin, b.nm, "%"],
+    ["Stock days / स्टॉक के दिन", calc.stockHoldingDays, b.stock, " days"],
+  ];
+  return (
+    <div className="no-print bg-white border border-stone-300 rounded-xl p-3 mb-4">
+      <p className="text-xs font-semibold text-stone-700 mb-1">⚖️ Compared with similar businesses / मिलते-जुलते व्यवसायों से तुलना ({type})</p>
+      <p className="text-xs text-amber-800 bg-amber-50 rounded px-2 py-1 mb-2">Rough estimates only, not official figures. Use as a guide. / केवल मोटे अनुमान, सरकारी आंकड़े नहीं। मार्गदर्शन के लिए।</p>
+      {rows.map(([n, v, [lo, hi], u]) => {
+        const val = Number(v) || 0;
+        const st = val < lo ? ["Below usual / सामान्य से कम", "text-red-700"] : val > hi ? ["Above usual – check it / सामान्य से ज़्यादा – जांचें", "text-amber-700"] : ["Normal / सामान्य", "text-green-700"];
+        return (
+          <div key={n} className="text-sm border-b border-stone-200 py-1.5">
+            <div className="flex justify-between"><span className="font-semibold text-stone-800">{n}</span><b>{val.toFixed(1)}{u}</b></div>
+            <div className="flex justify-between text-xs"><span className="text-stone-600">Usual {lo}–{hi}{u}</span><span className={"font-semibold " + st[1]}>{st[0]}</span></div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const PAPERS = [
+  ["aadhaar", "Aadhaar card / आधार कार्ड"], ["pan", "PAN card / पैन कार्ड"], ["udyam", "Udyam registration / उद्यम पंजीकरण"],
+  ["photo", "Passport photo / पासपोर्ट फोटो"], ["bank", "Bank passbook (6 months) / बैंक पासबुक (6 माह)"], ["address", "Address proof of unit / इकाई का पता प्रमाण"],
+  ["quote", "Price quotation of machine or goods / मशीन या माल का कोटेशन"], ["cibil", "CIBIL score screenshot / सिबिल स्कोर स्क्रीनशॉट"],
+  ["shg", "SHG passbook / एसएचजी पासबुक"], ["sign", "Signed application (hard copy) / हस्ताक्षरित आवेदन"], ["self", "Self-certified copies / स्वयं सत्यापित प्रतियां"],
+];
+function PapersChecklist({ papers, setPapers }) {
+  const [open, setOpen] = useState(true);
+  const done = PAPERS.filter(([k]) => papers[k] && papers[k].ok).length;
+  const set = (k, patch) => setPapers((p) => ({ ...p, [k]: { ...(p[k] || {}), ...patch } }));
+  const snap = (k, file) => {
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => { const im = new Image(); im.onload = () => { const s = 320 / Math.max(im.width, im.height, 320); const c = document.createElement("canvas"); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); set(k, { ok: true, img: c.toDataURL("image/jpeg", 0.5) }); }; im.src = fr.result; };
+    fr.readAsDataURL(file);
+  };
+  return (
+    <div className="no-print bg-white border-2 border-emerald-800 rounded-xl p-3 mb-4">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center justify-between text-left">
+        <span className="text-sm font-bold text-emerald-900">📎 Papers ready / तैयार कागज़: {done} of {PAPERS.length}</span><span>{open ? "▲" : "▼"}</span>
+      </button>
+      <div className="h-2 bg-stone-200 rounded mt-1.5 mb-2"><div className="h-2 bg-emerald-700 rounded" style={{ width: (done / PAPERS.length) * 100 + "%" }} /></div>
+      {open && PAPERS.map(([k, n]) => {
+        const p = papers[k] || {};
+        return (
+          <div key={k} className="flex items-center gap-2 py-1.5 border-b border-stone-200">
+            <input type="checkbox" checked={!!p.ok} onChange={(e) => set(k, { ok: e.target.checked })} className="w-5 h-5 shrink-0" />
+            <span className={"text-sm flex-1 " + (p.ok ? "text-stone-500 line-through" : "text-stone-800")}>{n}</span>
+            {p.img ? <img src={p.img} alt="" className="w-9 h-9 object-cover rounded border" /> : null}
+            <label className="text-xs px-2 py-1 rounded bg-amber-100 border border-amber-600 text-amber-900 font-semibold cursor-pointer">📷<input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => snap(k, e.target.files[0])} /></label>
+          </div>
+        );
+      })}
+      <p className="text-xs text-stone-500 mt-1.5">Photo is optional and only kept on this phone. / फोटो वैकल्पिक है, केवल इसी फ़ोन में रहती है।</p>
+    </div>
+  );
+}
+
+function RepayCalendar({ calc, loanF, tl, who, onClose }) {
+  const [start, setStart] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10); });
+  const emi = Math.round(calc.calculatedEmi || 0);
+  const n = num(loanF.tenureMonths), mor = num(tl.moratoriumMonths);
+  const first = new Date(start + "T00:00:00"); first.setMonth(first.getMonth() + mor);
+  const rows = [];
+  for (let i = 0; i < Math.min(n, 120); i++) { const d = new Date(first); d.setMonth(first.getMonth() + i); rows.push(d); }
+  const fmt = (d) => d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const text = "Repayment plan for " + (who || "member") + ": EMI " + inr(emi) + " every month, first due " + (rows[0] ? fmt(rows[0]) : "-") + ", " + n + " instalments. Keep aside " + inr(emi / 4.3) + " every week or " + inr(emi / 30) + " every day.";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
+      <div className="absolute inset-0 bg-black bg-opacity-60 no-print" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "88vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between no-print"><span className="serif font-bold text-sm">🗓️ Repayment calendar / चुकौती कैलेंडर</span><button onClick={onClose} className="text-xl px-2">✕</button></div>
+        <div className="p-3 overflow-y-auto flex-1" id="calpage">
+          <p className="font-bold text-stone-800">{who || "Member"}</p>
+          <label className="text-xs text-stone-600 block mb-2 no-print">Loan disbursement date (planned) / ऋण मिलने की तारीख<input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="w-full border border-stone-400 rounded px-2 py-1.5 text-sm" /></label>
+          <div className="bg-amber-50 border border-amber-600 rounded p-2 text-sm mb-2">
+            <p>EMI / मासिक किस्त: <b>{inr(emi)}</b> × {n}</p>
+            <p>Keep aside / अलग रखें: <b>{inr(emi / 4.3)}</b> per week / हर हफ्ते · <b>{inr(emi / 30)}</b> per day / रोज़</p>
+            {mor > 0 && <p className="text-xs text-stone-700">First EMI after {mor} months moratorium. / {mor} माह की छूट के बाद पहली किस्त।</p>}
+          </div>
+          <div className="grid grid-cols-3 gap-1 text-xs">
+            {rows.map((d, i) => <div key={i} className="border border-stone-300 rounded px-1 py-1 text-center"><span className="text-stone-500">#{i + 1}</span><br /><b>{fmt(d)}</b></div>)}
+          </div>
+          <p className="text-xs text-stone-600 mt-2">Pay on or before the date. Late payment lowers CIBIL score. / तारीख तक भुगतान करें। देरी से सिबिल स्कोर गिरता है।</p>
+        </div>
+        <div className="flex gap-2 p-3 no-print border-t">
+          <a href={"https://wa.me/?text=" + encodeURIComponent(text)} target="_blank" rel="noreferrer" className="flex-1 text-center py-2.5 rounded-md bg-green-700 text-white text-sm font-semibold">WhatsApp</a>
+          <button onClick={() => window.print()} className="flex-1 py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Print / प्रिंट</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const QUIZ = [
+  ["Which number must be entered for Udyam?", "Udyam registration number", ["Udyam registration number", "GST number only", "Ration card number"]],
+  ["Is GST compulsory in the form?", "No, it is optional", ["Yes, always", "No, it is optional", "Only for loans above 1 lakh"]],
+  ["Name of the member must be exactly as in", "Aadhaar card", ["Aadhaar card", "Voter ID nickname", "School name"]],
+  ["Mobile number should be the one linked to", "Aadhaar", ["Aadhaar", "Neighbour", "Any shop"]],
+  ["CIBIL score below 650 means", "Not eligible, no need to fill", ["Not eligible, no need to fill", "Loan is sure", "Add more papers"]],
+  ["No credit history is written as", "NTC", ["NTC", "ZERO LOAN", "NA"]],
+  ["Maximum moratorium period allowed is", "6 months", ["6 months", "2 years", "10 years"]],
+  ["Quoted price should be", "Cost + transport + installation", ["Cost + transport + installation", "Only machine cost", "Cost + profit"]],
+  ["Before starting another unit you must", "Export Data and print first", ["Export Data and print first", "Delete the form", "Skip printing"]],
+  ["Hard copies of the application must be", "Signed, documents self-certified", ["Signed, documents self-certified", "Left blank", "Sent unsigned"]],
+  ["Money customers still owe you for goods sold on credit", "Sundry debtors", ["Sundry debtors", "Sundry creditors", "Drawings"]],
+  ["Money you owe suppliers for goods bought on credit", "Sundry creditors", ["Sundry creditors", "Sundry debtors", "Security deposit"]],
+];
+function QuizPanel({ onClose, who }) {
+  const [i, setI] = useState(0);
+  const [sc, setSc] = useState(0);
+  const [pick, setPick] = useState("");
+  const [name, setName] = useState(who || "");
+  const fin = i >= QUIZ.length;
+  const pass = fin && sc >= Math.ceil(QUIZ.length * 0.7);
+  const q = QUIZ[i];
+  const cert = () => {
+    const w = window.open("", "_blank");
+    if (!w) { alert("Allow pop-ups to see the certificate. / प्रमाणपत्र देखने के लिए पॉप-अप की अनुमति दें।"); return; }
+    w.document.write("<html><body style='font-family:serif;text-align:center;padding:40px;border:10px double #065f46;margin:20px'><h1 style='color:#065f46'>Certificate of Completion<br>पूर्णता प्रमाणपत्र</h1><p>This is to certify that / प्रमाणित किया जाता है कि</p><h2>" + (name || "Vitta Sakhi").replace(/[<>&]/g, "") + "</h2><p>has passed the IELA Credit Advisor knowledge quiz with " + sc + " out of " + QUIZ.length + " marks.<br>ने आईईएलए क्रेडिट एडवाइज़र प्रश्नोत्तरी " + sc + "/" + QUIZ.length + " अंकों से उत्तीर्ण की।</p><p>" + new Date().toLocaleDateString("en-IN") + "</p><p style='margin-top:40px'>IELA Credit Advisor – DAY-NRLM</p><script>setTimeout(function(){print()},400)<\/script></body></html>");
+    w.document.close();
+  };
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-3">
+      <div className="absolute inset-0 bg-black bg-opacity-60" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "88vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between"><span className="serif font-bold text-sm">🎓 Teach-me quiz / सीखो प्रश्नोत्तरी</span><button onClick={onClose} className="text-xl px-2">✕</button></div>
+        <div className="p-3 overflow-y-auto flex-1">
+          {!fin ? (
+            <div>
+              <p className="text-xs text-stone-600 mb-1">Question {i + 1} of {QUIZ.length} · Score {sc}</p>
+              <p className="font-bold text-stone-800 mb-2">{q[0]}</p>
+              {q[2].map((o) => (
+                <button key={o} disabled={!!pick} onClick={() => setPick(o)} className={"w-full text-left py-2.5 px-3 rounded-lg border-2 mb-2 text-sm font-semibold " + (!pick ? "bg-white border-stone-300" : o === q[1] ? "bg-green-100 border-green-700" : o === pick ? "bg-red-100 border-red-600" : "bg-white border-stone-300")}>{o}</button>
+              ))}
+              {pick && (
+                <div>
+                  <p className={"text-sm font-bold mb-2 " + (pick === q[1] ? "text-green-800" : "text-red-700")}>{pick === q[1] ? "Correct! / सही!" : "Right answer / सही उत्तर: " + q[1]}</p>
+                  <button onClick={() => { if (pick === q[1]) setSc(sc + 1); setPick(""); setI(i + 1); }} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Next / आगे</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-center">
+              <p className="text-3xl mb-1">{pass ? "🎉" : "📘"}</p>
+              <p className="font-bold text-lg">{sc} / {QUIZ.length}</p>
+              <p className="text-sm mb-3">{pass ? "Passed! You may get your certificate. / उत्तीर्ण! आप प्रमाणपत्र ले सकती हैं।" : "Pass mark is 70 percent. Watch the step videos and try again. / उत्तीर्ण अंक 70 प्रतिशत है। वीडियो देखकर फिर कोशिश करें।"}</p>
+              {pass && <div><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name / आपका नाम" className="w-full border border-stone-400 rounded px-2 py-2 text-sm mb-2" /><button onClick={cert} className="w-full py-2.5 rounded-md bg-amber-600 text-white text-sm font-semibold mb-2">🏅 Certificate / प्रमाणपत्र</button></div>}
+              <button onClick={() => { setI(0); setSc(0); setPick(""); }} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Try again / फिर से</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlannerPanel({ onClose, getPayload, applyData, currentName, currentUnit, currentMobile, doneCount }) {
+  const KEY = "ielaCases";
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } };
+  const [cases, setCases] = useState(load);
+  const save = (c) => { setCases(c); try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { alert("Phone storage is full. Delete old members. / फ़ोन की जगह भर गई है।"); } };
+  const STAT = ["Draft / मसौदा", "Ready / तैयार", "Sent to bank / बैंक को भेजा"];
+  const saveCurrent = () => {
+    if (!currentName && !currentMobile) { alert("Enter the member name first. / पहले सदस्य का नाम भरें।"); return; }
+    const id = (currentName + "|" + currentMobile).toLowerCase();
+    const old = cases.find((c) => c.id === id);
+    const rec = { id, name: currentName, unit: currentUnit, mobile: currentMobile, status: old ? old.status : STAT[0], visit: old ? old.visit : "", notes: old ? old.notes : "", data: getPayload(), updated: new Date().toISOString().slice(0, 10) };
+    save(old ? cases.map((c) => (c.id === id ? rec : c)) : [rec, ...cases]);
+  };
+  const exportCsv = () => {
+    const q = (v) => '"' + String(v === undefined || v === null ? "" : v).replace(/"/g, '""') + '"';
+    const head = ["Name", "Unit", "Mobile", "Status", "Next visit", "Loan asked", "Tenure months", "Papers ready", "Notes", "Saved"];
+    const rows = cases.map((c) => { const d = c.data || {}; const pp = d.papers ? Object.values(d.papers).filter((x) => x && x.ok).length : 0; return [c.name, c.unit, c.mobile, c.status, c.visit, d.tl ? d.tl.tlAmount : "", d.loanF ? d.loanF.tenureMonths : "", pp, c.notes, c.updated].map(q).join(","); });
+    const blob = new Blob(["\ufeff" + [head.map(q).join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "IELA_members_" + new Date().toISOString().slice(0, 10) + ".csv"; document.body.appendChild(a); a.click(); a.remove();
+  };
+  const upd = (id, patch) => save(cases.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const bd = badgeFor(doneCount);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-3">
+      <div className="absolute inset-0 bg-black bg-opacity-60" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "88vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <span className="serif font-bold text-sm">My Members / मेरे सदस्य</span>
+          <button onClick={onClose} className="text-xl leading-none px-2" aria-label="Close">✕</button>
+        </div>
+        <div className="p-3 overflow-y-auto flex-1">
+          <div className="bg-amber-50 border border-amber-600 rounded-lg p-2 mb-3 text-sm text-amber-900">
+            <b>Applications completed / पूरे किए आवेदन: {doneCount}</b>
+            <div>{bd ? bd[1] : "Complete and print your first application to win a badge. / पहला आवेदन पूरा करके बैज जीतें।"}</div>
+          </div>
+          {cases.length > 0 && <button onClick={exportCsv} className="w-full py-2 rounded-md bg-white border-2 border-emerald-900 text-emerald-900 text-sm font-semibold mb-2">📤 Export all members (CSV) for supervisor / सभी सदस्य (CSV) सुपरवाइज़र के लिए</button>}
+          <button onClick={saveCurrent} className="w-full py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold mb-3">💾 Save current member here / इस सदस्य को यहाँ सहेजें</button>
+          {cases.length === 0 && <p className="text-sm text-stone-600">No members saved yet. Data stays on this phone. / अभी कोई सदस्य नहीं। डेटा इसी फ़ोन में रहता है।</p>}
+          {cases.map((c) => (
+            <div key={c.id} className="bg-white border border-stone-300 rounded-lg p-2.5 mb-2.5">
+              <p className="font-bold text-stone-800 text-sm">{c.name || "(no name)"}{c.unit ? " · " + c.unit : ""}</p>
+              <p className="text-xs text-stone-600 mb-1.5">{c.mobile} · saved {c.updated}</p>
+              <select value={c.status} onChange={(e) => upd(c.id, { status: e.target.value })} className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm mb-1.5 bg-white">
+                {STAT.map((s) => <option key={s}>{s}</option>)}
+              </select>
+              <label className="text-xs text-stone-600 block">Next visit / अगली भेंट
+                <input type="date" value={c.visit} onChange={(e) => upd(c.id, { visit: e.target.value })} className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm bg-white" />
+              </label>
+              {c.visit && c.visit <= today && c.status !== STAT[2] && <p className="text-xs font-semibold text-red-700 mt-1">⏰ Visit due / भेंट का समय</p>}
+              <input value={c.notes} onChange={(e) => upd(c.id, { notes: e.target.value })} placeholder="Notes, papers pending / नोट, बाकी कागज़" className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm mt-1.5 bg-white" />
+              <div className="flex gap-2 mt-2">
+                <button onClick={() => { applyData(c.data); onClose(); }} className="flex-1 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">Open / खोलें</button>
+                <button onClick={() => { if (window.confirm("Delete this member? / इस सदस्य को हटाएं?")) save(cases.filter((x) => x.id !== c.id)); }} className="px-3 py-2 rounded-md border border-red-700 text-red-700 text-sm font-semibold">🗑</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScanPanel({ onClose, identity, onApply }) {
+  const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState("aadhaar");
+  const [res, setRes] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [scans, setScans] = useState({});
+  const toIso = (d) => { const m = d.match(/(\d{2})[\/\-.](\d{2})[\/\-.](\d{4})/); return m ? m[3] + "-" + m[2] + "-" + m[1] : ""; };
+  const parse = (text, k) => {
+    const lines = text.split(/\n/).map((x) => x.trim()).filter(Boolean);
+    const out = { name: "", dob: "", pan: "" };
+    const dobM = text.match(/(\d{2}[\/\-.]\d{2}[\/\-.]\d{4})/); if (dobM) out.dob = toIso(dobM[1]);
+    if (k === "pan") {
+      const pm = text.replace(/\s/g, "").match(/[A-Z]{5}[0-9]{4}[A-Z]/); if (pm) out.pan = pm[0];
+      const i = lines.findIndex((l) => /^name\b/i.test(l) || /^\W*name\s*$/i.test(l));
+      if (i >= 0 && lines[i + 1]) out.name = lines[i + 1].replace(/[^A-Za-z .]/g, "").trim();
+    } else {
+      const j = lines.findIndex((l) => /dob|date of birth|year of birth|जन्म/i.test(l));
+      for (let q = j - 1; q >= 0 && q >= j - 3; q--) { const c = lines[q].replace(/[^A-Za-z .]/g, "").trim(); if (c.split(" ").length >= 2 && /^[A-Za-z .]+$/.test(c) && c.length > 4) { out.name = c; break; } }
+    }
+    out.name = out.name.replace(/\s+/g, " ").trim();
+    return out;
+  };
+  const loadLib = () => new Promise((ok, no) => {
+    if (window.Tesseract) return ok();
+    const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+  });
+  const onFile = async (file) => {
+    if (!file) return; setBusy(true); setMsg("Reading the card on this phone… please wait. / कार्ड पढ़ा जा रहा है… कृपया रुकें।"); setRes(null);
+    try {
+      await loadLib();
+      const r = await window.Tesseract.recognize(file, "eng");
+      const p = parse(r.data.text || "", kind);
+      setRes(p); setScans((s) => ({ ...s, [kind]: p })); setMsg("");
+    } catch (e) { setMsg("Could not read. Take a clear, straight, well-lit photo and try again. Internet is needed the first time. / पढ़ नहीं सका। साफ़, सीधी, रोशनी वाली फोटो लें। पहली बार इंटरनेट चाहिए।"); }
+    setBusy(false);
+  };
+  const other = kind === "aadhaar" ? scans.pan : scans.aadhaar;
+  const mism = [];
+  if (res && other) {
+    if (res.dob && other.dob && res.dob !== other.dob) mism.push("Date of birth differs between Aadhaar and PAN: " + res.dob + " vs " + other.dob + ". / आधार और पैन की जन्म तिथि अलग है।");
+    if (res.name && other.name && res.name.toLowerCase() !== other.name.toLowerCase()) mism.push("Name differs between Aadhaar and PAN: " + res.name + " vs " + other.name + ". / आधार और पैन का नाम अलग है।");
+  }
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-3">
+      <div className="absolute inset-0 bg-black bg-opacity-60" onClick={onClose} />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "88vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <span className="serif font-bold text-sm">📷 Scan card / कार्ड स्कैन करें</span>
+          <button onClick={onClose} className="text-xl leading-none px-2" aria-label="Close">✕</button>
+        </div>
+        <div className="p-3 overflow-y-auto flex-1">
+          <p className="text-xs text-stone-600 mb-2">The photo is read on this phone and is not saved or sent anywhere. Always check what it read. / फोटो इसी फ़ोन में पढ़ी जाती है, कहीं सहेजी या भेजी नहीं जाती। जो पढ़ा उसे ज़रूर जांचें।</p>
+          <div className="flex gap-2 mb-3">
+            {[["aadhaar", "Aadhaar / आधार"], ["pan", "PAN / पैन"]].map(([c, n]) => <button key={c} onClick={() => { setKind(c); setRes(null); }} className={"flex-1 py-2 rounded-md text-sm font-semibold border " + (c === kind ? "bg-emerald-900 text-white border-emerald-900" : "bg-white text-emerald-900 border-stone-400")}>{n}</button>)}
+          </div>
+          <label className="block w-full text-center py-3 rounded-lg bg-amber-600 text-white font-semibold text-sm cursor-pointer">
+            📷 Take photo / choose picture · फोटो लें
+            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onFile(e.target.files[0])} />
+          </label>
+          {busy && <p className="text-sm text-stone-700 mt-3">⏳ {msg}</p>}
+          {!busy && msg && <p className="text-sm text-red-700 mt-3">{msg}</p>}
+          {res && (
+            <div className="mt-3 bg-white border border-stone-300 rounded-lg p-2.5">
+              <p className="text-xs font-semibold text-stone-600 mb-1">Check and correct / जांचें और सुधारें</p>
+              <label className="text-xs text-stone-600 block">Name / नाम<input value={res.name} onChange={(e) => setRes({ ...res, name: e.target.value })} className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm bg-white" /></label>
+              <label className="text-xs text-stone-600 block mt-1">Date of birth / जन्म तिथि<input type="date" value={res.dob} onChange={(e) => setRes({ ...res, dob: e.target.value })} className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm bg-white" /></label>
+              {kind === "pan" && <label className="text-xs text-stone-600 block mt-1">PAN / पैन<input value={res.pan} onChange={(e) => setRes({ ...res, pan: e.target.value.toUpperCase() })} className="w-full border border-stone-400 rounded-md px-2 py-1.5 text-sm bg-white" /></label>}
+              {mism.map((m, i) => <Banner key={i} tone="danger">{m}</Banner>)}
+              {identity.dob && res.dob && identity.dob !== res.dob && <Banner tone="warn">Form already has another date of birth ({identity.dob}). / फॉर्म में पहले से अलग जन्म तिथि है।</Banner>}
+              <button onClick={() => { onApply(res, kind); onClose(); }} className="w-full mt-2 py-2.5 rounded-md bg-emerald-900 text-white text-sm font-semibold">Use these in the form / फॉर्म में भरें</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TipLine({ label }) {
   const t = tipFor(label);
   const lang = useUiLang();
@@ -425,7 +915,7 @@ function startVoiceInput(onResult, onError) {
     return null;
   }
   const rec = new SR();
-  rec.lang = "en-IN";
+  rec.lang = UI_LANG === "hi" ? "hi-IN" : UI_LANG === "pa" ? "pa-IN" : "en-IN";
   rec.interimResults = false;
   rec.maxAlternatives = 1;
   rec.onresult = (e) => onResult(e.results[0][0].transcript);
@@ -433,13 +923,6 @@ function startVoiceInput(onResult, onError) {
   rec.onend = () => onError && onError();
   rec.start();
   return rec;
-}
-function parseSpokenNumber(transcript) {
-  // Speech engines usually transcribe clearly-spoken numbers as digits already (e.g. "5,000"); this just
-  // strips commas/currency words and pulls out the numeric part.
-  const cleaned = transcript.replace(/,/g, "").replace(/rupees?|rs\.?/gi, "").trim();
-  const match = cleaned.match(/[\d.]+/);
-  return match ? match[0] : "";
 }
 
 function NumInput({ value, onChange, prefix = "₹" }) {
@@ -1012,6 +1495,18 @@ const CHAT_KB = [
   { k: ["sundry", "debtors", "creditors"], a: "Sundry Creditors = the amount you still owe suppliers for goods bought on credit. Sundry Debtors = the amount customers still owe you for goods sold on credit. Both are calculated automatically in the balance sheet from the cycle days in F2; do not type them. / सन्ड्री (विविध) लेनदार = उधार माल के लिए आपूर्तिकर्ताओं को देय राशि। सन्ड्री (विविध) देनदार = उधार बेचे माल की ग्राहकों से मिलने वाली राशि। दोनों F2 के चक्र के दिनों से बैलेंस शीट में स्वतः बनते हैं; इन्हें न भरें।" },
   { k: ["high", "lean", "low sale", "average sale", "sales period", "peak"], a: "High = peak months with the best sale (festival, wedding, harvest). Low or Lean = the weakest months. Average or Normal = the remaining ordinary months. The months of the three periods must total 12. For each, enter either the daily sale or the monthly sale, not both. / उच्च = सबसे अच्छी बिक्री वाले महीने (त्योहार, शादी, फसल)। कम या कमज़ोर = सबसे कमज़ोर महीने। औसत या सामान्य = बाकी सामान्य महीने। तीनों अवधियों के महीनों का योग 12 हो। हर अवधि में दैनिक या मासिक बिक्री भरें, दोनों नहीं।" },
   { k: ["video", "training", "speaking guide", "listen"], a: "Tap the amber 'Video Guide' button at the top right. It opens the step-by-step videos and the self-speaking guide in English, Hindi and Punjabi. / ऊपर दाईं ओर नारंगी 'वीडियो गाइड' बटन दबाएं। इसमें अंग्रेज़ी, हिंदी और पंजाबी में चरण-दर-चरण वीडियो और बोलने वाली गाइड है।" },
+  { k: ["will the bank", "traffic light", "readiness", "green", "red light", "reject", "approve"], a: "On step 6 a traffic light shows whether the bank is likely to say yes: green is a good chance, yellow needs improvement, red is likely to be rejected. It lists the top two reasons and how to fix each. A CIBIL score below 650 is always red. / चरण 6 में ट्रैफिक लाइट बताती है कि बैंक हाँ कहेगा या नहीं: हरी = अच्छी संभावना, पीली = सुधार चाहिए, लाल = अस्वीकार होने की संभावना। यह मुख्य दो कारण और उनका सुधार बताती है। 650 से कम सिबिल हमेशा लाल।" },
+  { k: ["why this figure", "how calculated", "how is emi", "explain figure", "how was this"], a: "On step 6 tap 'Why this figure?' and press any figure (EMI, surplus, safe EMI, maximum loan, DSCR, FOIR, cost of goods sold, debtors, creditors) to see how it was worked out. / चरण 6 में 'यह आंकड़ा क्यों?' में किसी भी आंकड़े (किस्त, बचत, अधिकतम ऋण, डीएससीआर, एफओआईआर, बेचे माल की लागत, देनदार, लेनदार) पर दबाएं और देखें कैसे बना।" },
+  { k: ["my members", "save member", "visit", "reminder", "status", "many members", "another member"], a: "Tap 'My Members' at the top. Save each member with a status (Draft, Ready, Sent to bank), a next-visit date and notes. Open brings the saved data back. Data stays on this phone only. / ऊपर 'मेरे सदस्य' दबाएं। हर सदस्य को स्थिति (मसौदा, तैयार, बैंक को भेजा), अगली भेंट की तारीख और नोट के साथ सहेजें। 'खोलें' से डेटा वापस आता है। डेटा केवल इसी फ़ोन में रहता है।" },
+  { k: ["scan", "photo", "camera", "ocr"], a: "Tap 'Scan Aadhaar / PAN', take a clear straight photo and the app reads the name, date of birth and PAN on your phone (nothing is saved or sent). Check and correct what it read, then press 'Use these in the form'. It warns if Aadhaar and PAN differ. Needs internet the first time. / 'कार्ड स्कैन करें' दबाएं, साफ़ सीधी फोटो लें। ऐप फ़ोन में ही नाम, जन्म तिथि और पैन पढ़ता है (कुछ सहेजा या भेजा नहीं जाता)। जो पढ़ा उसे जांचें, सुधारें, फिर 'फॉर्म में भरें' दबाएं। आधार और पैन अलग हों तो चेतावनी देता है। पहली बार इंटरनेट चाहिए।" },
+  { k: ["whatsapp", "share summary", "send summary"], a: "On the last step press 'Share summary on WhatsApp' to send a short text summary (loan asked, EMI, DSCR, assessment, CIBIL). To send the full report use Share PDF. / अंतिम चरण में 'व्हाट्सऐप पर भेजें' दबाएं। इससे छोटा सारांश जाता है। पूरी रिपोर्ट के लिए पीडीएफ साझा करें।" },
+  { k: ["offline", "no internet", "without internet", "install", "home screen"], a: "After you open the app once with internet, it keeps a saved copy and opens without internet. Videos and the first card scan still need internet. To add it to the home screen use your browser's Share or menu and choose Add to Home Screen. / इंटरनेट से एक बार खोलने के बाद ऐप की कॉपी सहेज ली जाती है और बिना इंटरनेट खुलती है। वीडियो और पहला कार्ड स्कैन इंटरनेट मांगते हैं। होम स्क्रीन पर जोड़ने के लिए ब्राउज़र के शेयर या मेनू में 'Add to Home Screen' चुनें।" },
+  { k: ["what if", "slider", "try amount", "change loan", "emi change"], a: "In Step 6 (Loan Repayment) use the 'What if?' sliders to try another loan amount or period. EMI, DSCR and the colour change at once. It does not change your form. / चरण 6 में 'अगर ऐसा हो?' स्लाइडर से दूसरी राशि या अवधि आज़माएं। फ़ॉर्म नहीं बदलेगा।" },
+  { k: ["papers", "documents ready", "checklist", "photo of paper"], a: "At the top of the last step tick each paper you have, and add a photo if you wish. It shows how many papers are ready. / अंतिम चरण में हर कागज़ पर निशान लगाएं, चाहें तो फोटो जोड़ें।" },
+  { k: ["calendar", "due date", "keep aside", "instalment date"], a: "On the last step tap 'Repayment calendar'. It shows each due date and how much to keep aside every week or day. You can print it or send on WhatsApp. / अंतिम चरण पर 'चुकौती कैलेंडर' दबाएं।" },
+  { k: ["quiz", "certificate", "test"], a: "Tap 'Teach-me quiz' near the top. Answer 12 questions. Score 70 percent or more to get a certificate. / ऊपर 'सीखो प्रश्नोत्तरी' दबाएं। 70 प्रतिशत पर प्रमाणपत्र मिलेगा।" },
+  { k: ["supervisor", "csv", "export members", "report to officer"], a: "In My Members tap 'Export all members (CSV)'. Send the file to your supervisor on WhatsApp. It opens in Excel. / सदस्य सूची में 'CSV' दबाकर फ़ाइल सुपरवाइज़र को भेजें।" },
+  { k: ["badge", "reward", "completed applications", "count"], a: "Each time you print a finished application with no differences, the app counts it. Badges come at 1, 5, 10 and 25 applications. See the count in My Members. / हर बार बिना अंतर वाला पूरा आवेदन प्रिंट करने पर ऐप गिनती बढ़ाता है। 1, 5, 10 और 25 आवेदनों पर बैज मिलते हैं। गिनती 'मेरे सदस्य' में देखें।" },
   { k: ["aadhaar", "pan card", "kyc", "why do i need"], a: "Aadhaar, PAN, and the other KYC documents confirm the applicant's identity and are required by the bank before it can sanction any loan. If a document isn't ready yet, mark it 'Pending' in the Documents Checklist (Step 1) — you can still continue filling the rest of the form. / आधार, पैन और अन्य केवाईसी दस्तावेज़ आवेदक की पहचान की पुष्टि करते हैं और ऋण स्वीकृति से पहले बैंक के लिए आवश्यक हैं। यदि कोई दस्तावेज़ तैयार नहीं है, तो दस्तावेज़ सूची (चरण 1) में उसे 'लंबित' चिह्नित करें — आप बाकी फॉर्म भरना जारी रख सकते हैं।" },
   { k: ["red", "auto", "why is some text"], a: "Any field or value shown in red is calculated automatically from other entries — you don't need to type those yourself. For example, Avg Monthly Sale turns red once you enter Daily Sale, because it's computed from it. / लाल रंग में दिखाया गया कोई भी फ़ील्ड या मूल्य अन्य प्रविष्टियों से स्वतः गणना होता है — आपको इसे स्वयं भरने की आवश्यकता नहीं। उदाहरण के लिए, दैनिक बिक्री भरते ही औसत मासिक बिक्री लाल हो जाती है क्योंकि वह उससे गणना होती है।" },
   { k: ["working capital", "term loan", "wc vs", "difference between"], a: "Working Capital covers day-to-day running costs (stock, raw material) that get recovered as you sell — it's short-term and revolving. A Term Loan funds a one-time purchase like machinery or a shop asset, repaid over a fixed period. Fill F2 for Working Capital details and F3 for Term Loan details. / कार्यशील पूंजी दैनिक खर्चों (स्टॉक, कच्चा माल) को कवर करती है जो बिक्री से वसूल होते हैं — यह अल्पकालिक व घूर्णनशील है। टर्म लोन मशीनरी जैसी एकबारगी खरीद के लिए होता है, निश्चित अवधि में चुकाया जाता है। कार्यशील पूंजी के लिए F2 और टर्म लोन के लिए F3 भरें।" },
@@ -1522,6 +2017,19 @@ function App() {
   const [bpmOpen, setBpmOpen] = useState(false);
   const [fsOpen, setFsOpen] = useState(false);
   const [trainingOpen, setTrainingOpen] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [papers, setPapers] = useState({});
+  const [calOpen, setCalOpen] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [doneCount, setDoneCount] = useState(() => { try { return JSON.parse(localStorage.getItem("ielaDone") || '{"keys":[]}').keys.length; } catch (e) { return 0; } });
+  const applyScan = (r, kind) => setIdentity((cur) => ({ ...cur, memberName: r.name || cur.memberName, dob: r.dob || cur.dob, pan: kind === "pan" && r.pan ? r.pan : cur.pan }));
+  const shareSummary = () => {
+    const t = ["IELA Credit Advisor – loan summary", "Member: " + (identity.memberName || "-"), "Unit: " + (enterprise.enterpriseName || "-"), "Mobile: " + (identity.mobile || "-"),
+      "Loan asked: " + inr(calc.loanReq), "Proposed EMI: " + inr(calc.calculatedEmi), "DSCR: " + (calc.dscr || 0).toFixed(2) + ", FOIR: " + pct(calc.foir), "Assessment: " + (calc.recommendation || "-"), "CIBIL: " + (credit.cibilScore || "-")].join("\n");
+    if (navigator.share) navigator.share({ text: t }).catch(() => {}); else window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank");
+  };
   const [clafOpen, setClafOpen] = useState(false);
   const [submissions, setSubmissions] = useState([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
@@ -3151,7 +3659,7 @@ function App() {
   function buildDataPayload() {
     return {
       identity, documents, enterprise, credit, loanF, wc, tl, h1, h2, govtSubsidy, openingStock, h3, drawings, proj, k1, hhInc, hhExp,
-      emiL1, projectedTurnoverOverride,
+      emiL1, projectedTurnoverOverride, papers,
     };
   }
 
@@ -3175,6 +3683,7 @@ function App() {
     if (data.hhExp) setHhExp((cur) => ({ ...cur, ...data.hhExp }));
     if (data.emiL1) setEmiL1((cur) => ({ ...cur, ...data.emiL1 }));
     if (data.projectedTurnoverOverride !== undefined) setProjectedTurnoverOverride(data.projectedTurnoverOverride);
+    setPapers(data.papers || {});
   }
 
   // Restore autosaved data once, when the app first opens.
@@ -3504,6 +4013,11 @@ function App() {
       </div>
 
       <div className="max-w-md mx-auto p-4 pb-40">
+        <div className="no-print grid grid-cols-2 gap-2 mb-3">
+          <button type="button" onClick={() => setPlannerOpen(true)} className="py-2.5 rounded-lg bg-white border-2 border-emerald-900 text-emerald-900 text-sm font-semibold">👥 My Members<br /><span className="text-xs font-normal">मेरे सदस्य · {doneCount} done</span></button>
+          <button type="button" onClick={() => setScanOpen(true)} className="py-2.5 rounded-lg bg-white border-2 border-amber-600 text-amber-800 text-sm font-semibold">📷 Scan Aadhaar / PAN<br /><span className="text-xs font-normal">कार्ड स्कैन करें</span></button>
+        </div>
+        <button type="button" onClick={() => setQuizOpen(true)} className="no-print w-full mb-3 py-2 rounded-lg bg-white border-2 border-stone-400 text-stone-800 text-sm font-semibold">🎓 Teach-me quiz &amp; certificate / सीखो प्रश्नोत्तरी और प्रमाणपत्र</button>
         <StepIntro step={step} />
         {step === 0 && (
           <section>
@@ -3573,6 +4087,11 @@ function App() {
           </section>
         )}
 
+        {plannerOpen && <PlannerPanel onClose={() => setPlannerOpen(false)} getPayload={buildDataPayload} applyData={applyImportedData} currentName={identity.memberName} currentUnit={enterprise.enterpriseName} currentMobile={identity.mobile} doneCount={doneCount} />}
+        {calOpen && <RepayCalendar calc={calc} loanF={loanF} tl={tl} who={identity.memberName} onClose={() => setCalOpen(false)} />}
+        {quizOpen && <QuizPanel who={identity.memberName} onClose={() => setQuizOpen(false)} />}
+        {scanOpen && <ScanPanel onClose={() => setScanOpen(false)} identity={identity} onApply={applyScan} />}
+        {toast && <div className="fixed bottom-24 left-3 right-3 z-50 no-print bg-emerald-900 text-white text-sm font-semibold rounded-xl p-3 shadow-xl text-center" onClick={() => setToast("")}>{toast}</div>}
         {cibilLow && cibilSeen !== cibilRaw && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
             <div className="bg-white rounded-xl max-w-sm w-full p-5 border-4 border-red-700 shadow-2xl">
@@ -3960,6 +4479,11 @@ function App() {
         {step === 5 && (
           <section>
             <h2 className="serif text-xl font-bold mb-1">L. Loan Repayment Feasibility</h2>
+            <ReadinessCard calc={calc} issues={issues} blockers={blockers} cibilRaw={cibilRaw} />
+            <WhatIfPanel calc={calc} loanF={loanF} tl={tl} />
+            <HealthPicture calc={calc} />
+            <BenchmarkCard calc={calc} type={enterprise.enterpriseType} />
+            <WhyPanel calc={calc} />
             <SubHeading>L1. Input Data / इनपुट डेटा</SubHeading>
             <Card>
               <Row label="Proposed Term Loan Amount (auto, EMI basis)" value={inr(calc.tlAmount)} />
@@ -4037,6 +4561,11 @@ function App() {
 
         {step === 6 && (
           <>
+            <PapersChecklist papers={papers} setPapers={setPapers} />
+            <button type="button" onClick={() => setCalOpen(true)} className="no-print w-full mb-3 py-2.5 rounded-lg bg-white border-2 border-emerald-900 text-emerald-900 text-sm font-semibold">🗓️ Repayment calendar for member / सदस्य के लिए चुकौती कैलेंडर</button>
+            <div className="no-print mb-3">
+              <button type="button" onClick={shareSummary} className="w-full py-2.5 rounded-lg bg-green-700 text-white text-sm font-semibold">📲 Share summary on WhatsApp / व्हाट्सऐप पर भेजें</button>
+            </div>
             <div className="no-print grid grid-cols-2 gap-2 mb-3">
               <button onClick={() => setFsOpen(true)} className="flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-md bg-emerald-900 text-stone-50 text-xs font-semibold">
                 <Icon name="description" size={15}  /> Financial Statements
@@ -4126,7 +4655,7 @@ function App() {
                 Next / आगे <Icon name="chevron_right" size={16}  />
               </button>
             ) : (
-              <button onClick={() => { if (blockers.length > 0) setAlertIssues(blockers); else window.print(); }} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">
+              <button onClick={() => { if (blockers.length > 0) { setAlertIssues(blockers); return; } const n = recordDone((identity.memberName + "|" + identity.mobile).toLowerCase()); if (n) { setDoneCount(n); const bd = badgeFor(n); setToast("🎉 Application " + n + " completed! " + (bd ? bd[1] : "") + " / आवेदन " + n + " पूरा!"); } window.print(); }} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">
                 <Icon name="print" size={16}  /> Print Report / रिपोर्ट प्रिंट करें
               </button>
             )}

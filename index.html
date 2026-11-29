@@ -64,7 +64,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "1.7.3"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "1.7.4"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -1041,7 +1041,7 @@ function DiagnosticsPanel({ open, onClose, issues }) {
 }
 
 // ---------------- discrepancy pop-up (shown when pressing Next with serious issues) ----------------
-function IssueAlertPopup({ issues, onFix, onContinue }) {
+function IssueAlertPopup({ issues, onFix, onClose }) {
   if (!issues || issues.length === 0) return null;
   return (
     <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-4">
@@ -1049,23 +1049,23 @@ function IssueAlertPopup({ issues, onFix, onContinue }) {
       <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "85vh" }}>
         <div className="bg-red-800 text-stone-50 px-4 py-3 flex items-center gap-2">
           <Icon name="warning" size={18} className="text-amber-300"  />
-          <span className="serif font-bold text-sm">Please check before continuing / आगे बढ़ने से पहले जांचें</span>
+          <span className="serif font-bold text-sm">Difference found: fix it to continue / अंतर मिला: आगे बढ़ने के लिए सुधारें</span>
         </div>
         <div className="flex-1 overflow-y-auto p-3">
           <p className="text-xs text-stone-600 mb-3">
-            {issues.length} discrepanc{issues.length === 1 ? "y" : "ies"} found in the data entered so far. Each one is shown with how to fix it. / अब तक दर्ज डेटा में {issues.length} विसंगति मिली — समाधान साथ में दिया गया है।
+            {issues.length} difference{issues.length === 1 ? "" : "s"} in the entries. You cannot go ahead until {issues.length === 1 ? "it is" : "they are"} fixed. / प्रविष्टियों में {issues.length} अंतर है। जब तक सुधार नहीं होता, आगे नहीं बढ़ सकते।
           </p>
           {issues.map((iss, i) => (
             <div key={i} className="bg-white border border-stone-300 rounded-lg p-3 mb-3">
               <Banner tone={iss.tone}>{iss.title}</Banner>
-              <p className="text-xs text-stone-600 mb-1">{iss.detail}</p>
-              <p className="text-xs text-green-800"><span className="font-semibold">Fix / समाधान: </span>{iss.fix}</p>
+              <p className="text-xs text-stone-700 mb-1"><span className="font-semibold">Reason / कारण: </span>{iss.detail}</p>
+              <p className="text-xs text-green-800 mb-2"><span className="font-semibold">Fix / समाधान: </span>{iss.fix}</p>
+              <button onClick={() => onFix(iss)} className="w-full px-3 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">Fix it / सुधारें</button>
             </div>
           ))}
         </div>
-        <div className="flex gap-3 p-3 border-t border-stone-300 bg-stone-100">
-          <button onClick={onContinue} className="px-4 py-2 rounded-md border border-stone-400 text-emerald-900 text-sm font-medium">Continue anyway / फिर भी आगे</button>
-          <button onClick={onFix} className="flex-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">Review &amp; Fix / सुधारें</button>
+        <div className="p-3 border-t border-stone-300 bg-stone-100">
+          <button onClick={onClose} className="w-full px-4 py-2 rounded-md border border-stone-400 text-emerald-900 text-sm font-medium">Close and edit / बंद करें और सुधारें</button>
         </div>
       </div>
     </div>
@@ -3187,6 +3187,30 @@ function App() {
     return list;
   }, [calc, identity, documents, wc, tl, enterprise, h2, h3, k1]);
 
+  // Entry mismatches that must be fixed before the user can move on. Pure risk/eligibility remarks (DSCR, FOIR, loss, loan size) are NOT blockers.
+  const blockers = useMemo(() => {
+    const RISK = /loss-making|surplus|DSCR|FOIR|Term Loan|Working capital|Working Capital|Mandatory documents|Missing mandatory/;
+    return issues
+      .filter((x) => !RISK.test(x.title))
+      .map((x) => {
+        const nums = (String(x.fix || "") + " " + String(x.detail || "")).match(/Step (\d)/g) || [];
+        const all = nums.map((t) => parseInt(t.replace("Step ", ""), 10) - 1);
+        const fixNums = (String(x.fix || "").match(/Step (\d)/g) || []).map((t) => parseInt(t.replace("Step ", ""), 10) - 1);
+        const gate = all.length ? Math.max(...all) : 0;
+        const target = fixNums.length ? fixNums[0] : gate;
+        return { ...x, gate, target };
+      })
+      .filter((x) => x.gate <= step);
+  }, [issues, step]);
+  const blockerKey = blockers.map((x) => x.title).join("|");
+  const [shownKey, setShownKey] = useState("");
+  useEffect(() => {
+    if (!blockerKey || blockerKey === shownKey) return;
+    const t = setTimeout(() => { setAlertIssues(blockers); setShownKey(blockerKey); }, 1500);
+    return () => clearTimeout(t);
+  }, [blockerKey]);
+  useEffect(() => { if (!blockerKey) setShownKey(""); }, [blockerKey]);
+
   const contextSummary = `Step: ${STEPS[step]}. SHG: ${identity.shgName || "—"}. Enterprise: ${enterprise.enterpriseName || "—"}. Annual sales: ${inr(calc.totalSales)}. Net profit: ${inr(calc.netProfit)}. Term Loan requested: ${inr(calc.tlAmount)}. Total loan requested (WC+TL): ${inr(calc.totalLoanRequested)}. Max eligible Term Loan: ${inr(calc.maxEligibleLoan)}. DSCR: ${calc.dscr.toFixed(2)}. FOIR: ${pct(calc.foir)}. Recommendation: ${calc.recommendation}. Open issues: ${issues.length}.`;
 
   return (
@@ -3251,7 +3275,7 @@ function App() {
         {STEPS.map((s, i) => (
           <button
             key={s}
-            onClick={() => setStep(i)}
+            onClick={() => { if (i > step && blockers.length > 0) setAlertIssues(blockers); else setStep(i); }}
             className={`flex-1 text-center px-2 py-3 text-xs font-semibold border-b-2 transition-colors ${
               i === step ? "border-amber-600 text-emerald-900" : i < step ? "border-green-700 text-green-700" : "border-transparent text-stone-400"
             }`}
@@ -3876,8 +3900,7 @@ function App() {
               <button
                 onClick={() => {
                   // Pop up serious discrepancies (danger tone, or any balance-sheet/total mismatch / negative COGS) with fixes
-                  const serious = issues.filter((x) => x.tone === "danger" || /mismatch|negative|exceeds|doesn.t match/i.test(x.title));
-                  if (serious.length > 0) setAlertIssues(serious); else setStep(step + 1);
+                  if (blockers.length > 0) setAlertIssues(blockers); else setStep(step + 1);
                 }}
                 disabled={!!hardBlockReason()}
                 className="flex-1 flex items-center justify-center gap-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold disabled:opacity-40"
@@ -3885,7 +3908,7 @@ function App() {
                 Next / आगे <Icon name="chevron_right" size={16}  />
               </button>
             ) : (
-              <button onClick={() => window.print()} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">
+              <button onClick={() => { if (blockers.length > 0) setAlertIssues(blockers); else window.print(); }} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">
                 <Icon name="print" size={16}  /> Print Report / रिपोर्ट प्रिंट करें
               </button>
             )}
@@ -3907,8 +3930,8 @@ function App() {
       <DiagnosticsPanel open={diagOpen} onClose={() => setDiagOpen(false)} issues={issues} />
       <IssueAlertPopup
         issues={alertIssues}
-        onFix={() => { setAlertIssues([]); setDiagOpen(true); }}
-        onContinue={() => { setAlertIssues([]); setStep(step + 1); }}
+        onFix={(iss) => { setAlertIssues([]); setStep(Math.min(iss.target, step)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+        onClose={() => setAlertIssues([])}
       />
       <BPMPanel open={bpmOpen} onClose={() => setBpmOpen(false)} submissions={submissions} loading={submissionsLoading} error={submissionsError} onRefresh={loadSubmissions} />
       <FinancialStatementsPanel

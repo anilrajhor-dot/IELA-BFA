@@ -1,0 +1,651 @@
+1
+00:00:05,400 --> 00:00:12,094
+Fill the form in order, Step 1 to Step 7, tapping Next. Use Back to correct an earlier step.
+
+2
+00:00:12,094 --> 00:00:16,675
+Fields marked AUTO (red) are calculated for you. Do not type in them.
+
+3
+00:00:16,675 --> 00:00:23,721
+Tap the mic icon in a box to speak a number, or the speaker icon to hear it read back.
+
+4
+00:00:23,721 --> 00:00:31,121
+Before filling the data of another unit, first tap Export Data and take a print. Only then tap Delete All Data.
+
+5
+00:00:31,121 --> 00:00:39,577
+Data you have entered can be modified or revised at any time. Go back to any step, correct it, and every calculation updates automatically.
+
+6
+00:00:39,577 --> 00:00:43,100
+Delete All Data cannot be undone. Export and print first.
+
+7
+00:00:44,000 --> 00:00:46,963
+Enter the SHG's location: Block, Gram Panchayat, Village, District, State.
+
+8
+00:00:46,963 --> 00:00:50,815
+Type the SHG name and its DAY-NRLM SHG ID exactly as in LokOS.
+
+9
+00:00:50,815 --> 00:00:54,667
+Enter the SHG's bank, branch, IFSC and savings account number from the passbook.
+
+10
+00:00:54,667 --> 00:00:59,1000
+Name of SHG and Member Name are the two details the app reminds you about if left blank.
+
+11
+00:01:00,900 --> 00:01:09,849
+Enter the member's name exactly as printed on the Aadhaar card, with the same spelling and order. Then enter the father or husband name and member ID.
+
+12
+00:01:09,849 --> 00:01:16,810
+Date of birth must tally with the Aadhaar card as well as the PAN card. Then choose gender and enter education.
+
+13
+00:01:16,810 --> 00:01:19,130
+Enter the PAN number. It is mandatory.
+
+14
+00:01:19,130 --> 00:01:25,428
+Mobile number must be the same as the number linked to Aadhaar. Then enter the email ID, also mandatory.
+
+15
+00:01:25,428 --> 00:01:30,400
+Check name, date of birth and mobile number against the Aadhaar card before you type.
+
+16
+00:01:31,300 --> 00:01:36,751
+Enter the ID proof document name and number, then the address proof document name and number.
+
+17
+00:01:36,751 --> 00:01:41,860
+Udyam registration number is mandatory. You must enter the number. It cannot be left blank.
+
+18
+00:01:41,860 --> 00:01:48,674
+GST registration number is not compulsory. Enter it only if the unit is registered under GST, otherwise leave it blank.
+
+19
+00:01:48,674 --> 00:01:53,102
+Enter the member's own bank name, branch, IFSC code and savings account number.
+
+20
+00:01:53,102 --> 00:01:57,871
+Last, enter your name as Vitta Sakhi or CRP-EP, and the date of visit.
+
+21
+00:01:57,871 --> 00:02:02,300
+No Udyam registration means the form is incomplete. Get the registration done first.
+
+22
+00:02:03,200 --> 00:02:06,960
+Choose a status for every document: Pending, Collected or Not Applicable.
+
+23
+00:02:06,960 --> 00:02:14,822
+Aadhaar, PAN, mobile linked to Aadhaar and Udyam certificates are mandatory. GST certificate is needed only if the unit is registered under GST.
+
+24
+00:02:14,822 --> 00:02:19,950
+The Udyam certificate must be collected. The names and details on all documents must tally.
+
+25
+00:02:19,950 --> 00:02:26,787
+Then passbooks, address proof, photo of premises and quotation. If a paper is not ready, keep Pending and finish later.
+
+26
+00:02:26,787 --> 00:02:32,256
+Take a photocopy of every document, and the member must self-certify each copy by signing it.
+
+27
+00:02:32,256 --> 00:02:36,700
+Keep the originals for verification. Every photocopy must be self-certified by the member.
+
+28
+00:02:37,600 --> 00:02:49,952
+Enter the enterprise name exactly as written on the Udyam registration certificate. The unit may be in the member's own personal name or in any other business name, but it must tally with the Udyam certificate.
+
+29
+00:02:49,952 --> 00:02:56,815
+Choose the type of enterprise: Trading, Manufacturing or Services. This sets how stock and raw material days are split later.
+
+30
+00:02:56,815 --> 00:03:06,422
+Enter the type of business activity and the business start date. The start date must be the same as the date of commencement given in the Udyam certificate.
+
+31
+00:03:06,422 --> 00:03:10,539
+Describe the current business activity, then the planned activity after the loan.
+
+32
+00:03:10,539 --> 00:03:15,000
+A name different from the Udyam certificate can create problems with the bank.
+
+33
+00:03:15,900 --> 00:03:26,025
+Enter the business address exactly as given in the Udyam registration certificate, then district, state and PIN code. Address and business start date must both tally with the Udyam card.
+
+34
+00:03:26,025 --> 00:03:29,738
+Choose premises: Owned or Rented. If rented, enter the monthly rent.
+
+35
+00:03:29,738 --> 00:03:33,113
+Enter years of business experience and the number of employees.
+
+36
+00:03:33,113 --> 00:03:36,825
+Say whether business records are available, and which records are kept.
+
+37
+00:03:36,825 --> 00:03:43,575
+Choose the social category. Shops and Establishment registration is not mandatory: enter its number only if the unit has it.
+
+38
+00:03:43,575 --> 00:03:48,300
+Business age and years of experience should match, or Health Check will warn you.
+
+39
+00:03:49,200 --> 00:03:56,473
+SHG history: year of membership, number of loans in the last three years, last loan amount and the highest loan ever.
+
+40
+00:03:56,473 --> 00:04:07,555
+Last loan means the most recent loan the member took from the SHG, and its amount. Highest loan means the biggest single SHG loan the member has ever taken, in any year.
+
+41
+00:04:07,555 --> 00:04:12,750
+SHG loan outstanding, monthly EMI, interest rate, and EMI delays in the last 12 months.
+
+42
+00:04:12,750 --> 00:04:22,101
+Savings with SHG, in own bank account, in FD or RD, and any other savings. Then bank loan and informal loan, each with EMI and interest rate.
+
+43
+00:04:22,101 --> 00:04:45,651
+CIBIL score: if the member uses Google Pay or another UPI app, the credit score can be checked there for free. Entering the score is mandatory. If it shows 0, 1 or minus 1, meaning no credit history, write NTC. If the score is below 650, the member is not eligible for the loan: the app shows a pop-up and there is no need to fill the application.
+
+44
+00:04:45,651 --> 00:04:50,500
+Outstanding loans and savings here flow straight into the Balance Sheet in Step 3.
+
+45
+00:04:51,400 --> 00:04:56,015
+Enter the purpose of working capital and the type of stock the unit keeps.
+
+46
+00:04:56,015 --> 00:05:01,619
+Total cycle days means the days from buying stock to getting the cash back. Default is 90.
+
+47
+00:05:01,619 --> 00:05:06,563
+Enter the Working Capital Limit required. It is mandatory. Margin percent is 10 by default.
+
+48
+00:05:06,563 --> 00:05:13,156
+The app splits the cycle days into stock days, debtor days and supplier days by itself. Do not type them.
+
+49
+00:05:13,156 --> 00:05:18,100
+Cycle days drive closing stock, debtors and creditors in Step 3, so keep them realistic.
+
+50
+00:05:19,000 --> 00:05:25,462
+Enter the purpose, asset description, whether it is a new purchase or replacement, asset life and supplier name.
+
+51
+00:05:25,462 --> 00:05:42,337
+Enter the quoted price from the supplier's quotation. The quoted price must include the cost of the asset plus transportation and installation cost. The loan amount is calculated automatically as quoted price minus margin, and the proposed EMI is also automatic. Neither can be changed by hand.
+
+52
+00:05:42,337 --> 00:05:58,852
+Moratorium is a payment-free period after the loan is released and before the first EMI, so the asset can be installed and start earning. It can be maximum 6 months. Interest still builds up and is added to the loan, so the EMI becomes slightly higher.
+
+53
+00:05:58,852 --> 00:06:04,238
+Repayment months mean the EMI-paying period only, excluding the moratorium. Then enter the interest rate.
+
+54
+00:06:04,238 --> 00:06:07,828
+F1: choose the source of margin money from the list.
+
+55
+00:06:07,828 --> 00:06:10,700
+Total loan period = moratorium + repayment months.
+
+56
+00:06:11,600 --> 00:06:20,971
+Opening Stock is the value of unsold goods and raw material you had at the start of the 12 months. It equals last year's closing stock. Type it.
+
+57
+00:06:20,971 --> 00:06:29,337
+Now split the last 12 months into three periods. High period means the peak season with the best sales, such as festivals, weddings or harvest.
+
+58
+00:06:29,337 --> 00:06:38,039
+Normal or average period means the ordinary months. Lean period means the slow months with low sales. The months of all three periods must total 12.
+
+59
+00:06:38,039 --> 00:06:49,752
+For each period enter either the daily sale or the average monthly sale. Use only one of the two. If the daily sale is entered, leave the monthly sale blank, and the other way round.
+
+60
+00:06:49,752 --> 00:06:55,776
+Enter the profit margin percent for each period. It is mandatory. Then enter monthly other income, if any.
+
+61
+00:06:55,776 --> 00:07:01,800
+Use real figures from the sales book. If months do not total 12, the Next button is blocked.
+
+62
+00:07:02,700 --> 00:07:09,205
+Total sales, total purchases, blended margin and other income are calculated automatically from the three periods. Do not type them.
+
+63
+00:07:09,205 --> 00:07:17,011
+Opening stock is the stock at the beginning of the year. Closing stock is the stock left unsold at the end of the year.
+
+64
+00:07:17,011 --> 00:07:23,516
+Closing stock is automatic: daily purchases multiplied by the stock holding days set in F2. You do not enter it.
+
+65
+00:07:23,516 --> 00:07:30,346
+Cost of goods sold equals opening stock plus purchases minus closing stock. Gross profit equals sales minus cost of goods sold.
+
+66
+00:07:30,346 --> 00:07:36,200
+If cost of goods sold is more than sales, recheck opening stock and the stock days in F2.
+
+67
+00:07:37,100 --> 00:07:43,590
+Every figure in H2 is for the full year, 12 months, not monthly. Multiply a monthly expense by 12.
+
+68
+00:07:43,590 --> 00:07:48,371
+Total Sales and Total Purchases come automatically from H1. Do not type them again.
+
+69
+00:07:48,371 --> 00:07:55,544
+Type yearly Wages and Labour paid to workers. Then Family Labour: the estimated yearly value of work done by family members.
+
+70
+00:07:55,544 --> 00:07:59,301
+Type yearly Rent of the business premises, then Electricity and Fuel.
+
+71
+00:07:59,301 --> 00:08:03,400
+Enter only business expenses here. Household expenses come later, in Step 5.
+
+72
+00:08:04,300 --> 00:08:07,844
+These six heads are yearly amounts and all are typed manually.
+
+73
+00:08:07,844 --> 00:08:11,389
+Maintenance and Repairs, then Transport and Delivery, then Packing and Packaging.
+
+74
+00:08:11,389 --> 00:08:14,611
+Commission to Agents, then Bank Charges and other finance costs.
+
+75
+00:08:14,611 --> 00:08:17,189
+GST or taxes actually paid during the year.
+
+76
+00:08:17,189 --> 00:08:21,700
+Keep it zero where there is no such expense. Do not guess a figure.
+
+77
+00:08:22,600 --> 00:08:28,411
+Depreciation is the yearly fall in value of machinery, furniture and vehicle. Estimate it and type it.
+
+78
+00:08:28,411 --> 00:08:30,120
+Other expenditure heads, if any.
+
+79
+00:08:30,120 --> 00:08:43,110
+Interest paid: there is a separate box for SHG, bank, informal and other bank loan. A box appears only if that loan is outstanding. Enter the actual interest paid from the passbook. It is mandatory and not automatic.
+
+80
+00:08:43,110 --> 00:08:45,503
+Government subsidy or grant received, if any.
+
+81
+00:08:45,503 --> 00:08:51,656
+Total expenditure, total income and net profit are calculated by the app. Check that there is no loss.
+
+82
+00:08:51,656 --> 00:08:56,100
+Interest left blank on an outstanding loan gives a red Health Check warning.
+
+83
+00:08:57,000 --> 00:09:03,836
+The balance sheet shows the position of the business as on date. Liabilities come first: what the business owes.
+
+84
+00:09:03,836 --> 00:09:06,715
+Current liabilities are dues payable within one year.
+
+85
+00:09:06,715 --> 00:09:18,948
+SHG loan and informal loan are filled automatically from Section E. Sundry creditors means the amount you still owe suppliers for goods bought on credit. It is automatic, from the supplier days in F2.
+
+86
+00:09:18,948 --> 00:09:26,864
+Type Other Bank Loan or Overdraft only if it differs from Section E, along with its interest rate. The rate is mandatory.
+
+87
+00:09:26,864 --> 00:09:30,822
+Type advance received from customers, GST payable and other current liabilities.
+
+88
+00:09:30,822 --> 00:09:33,700
+Do not type again what is marked AUTO.
+
+89
+00:09:34,600 --> 00:09:42,028
+Long-term liabilities are dues payable after one year. Bank term loan is automatic from Section E. Type any other long-term liability.
+
+90
+00:09:42,028 --> 00:09:45,919
+Now current assets: things that turn into cash within a year.
+
+91
+00:09:45,919 --> 00:09:52,640
+Savings with SHG, in own bank account, in FD or RD and other savings come automatically from Section E.
+
+92
+00:09:52,640 --> 00:10:04,313
+Raw material, stock of finished goods and sundry debtors are automatic, worked out from the cycle days in F2. Sundry debtors means the amount customers still owe you for goods sold on credit.
+
+93
+00:10:04,313 --> 00:10:18,463
+Cash in hand means the cash held on the date of the balance sheet, that is the date up to which the accounts are prepared. It is not today's cash. Then type advance paid to suppliers and other current assets.
+
+94
+00:10:18,463 --> 00:10:22,000
+Use the cash balance as on the balance sheet date.
+
+95
+00:10:22,900 --> 00:10:28,921
+Fixed assets are long-lasting items used in the business. Enter their present value, not the purchase price.
+
+96
+00:10:28,921 --> 00:10:37,775
+Land and Building means only the land or building used for the business, such as the shop or workshop. A residential house is not included.
+
+97
+00:10:37,775 --> 00:10:45,921
+Plant and Machinery means machines that run on power or engine, such as a flour mill, sewing machine, mixer, deep freezer or generator.
+
+98
+00:10:45,921 --> 00:10:56,546
+Tools and small equipment means hand tools, utensils, weighing scales and small items. Furniture means racks, counters and tables. Vehicle means a two-wheeler or delivery vehicle used for the business.
+
+99
+00:10:56,546 --> 00:11:10,358
+Security deposit is refundable money kept with someone, such as the shop owner, electricity department or gas agency. It is an asset because it will come back. Drawings: money the owner took out for personal use. Memo item only.
+
+100
+00:11:10,358 --> 00:11:13,900
+Manufacturing unit with zero machinery gives a Health Check warning.
+
+101
+00:11:14,800 --> 00:11:19,069
+All summary totals are calculated by the app. Nothing to type here.
+
+102
+00:11:19,069 --> 00:11:25,118
+Owner's Capital is total assets minus liabilities other than capital. If it is negative, recheck the entries.
+
+103
+00:11:25,118 --> 00:11:27,253
+Total Assets must equal Total Liabilities.
+
+104
+00:11:27,253 --> 00:11:35,792
+Tandon method: working capital gap and permissible bank finance at 75 percent. Turnover method: 25 percent requirement, 5 percent margin, 20 percent bank finance.
+
+105
+00:11:35,792 --> 00:11:45,398
+Use these figures to set the Working Capital Loan amount in F2 of Step 2. Projected turnover comes automatically from the sales projection and cannot be overridden.
+
+106
+00:11:45,398 --> 00:11:48,600
+To change a projected figure, correct its own step.
+
+107
+00:11:49,500 --> 00:11:54,696
+The last 12 months from Step 3 form the base year. They are copied automatically.
+
+108
+00:11:54,696 --> 00:12:10,632
+Enter the expected sales growth percent for the current estimated year, and then for the following year. Give an exact figure that you can justify with real reasons, such as more stock from the loan, new customers, a new product or higher prices. Do not guess.
+
+109
+00:12:10,632 --> 00:12:16,175
+Enter operating expenditure growth percent for the same two years. Expenses normally rise along with sales.
+
+110
+00:12:16,175 --> 00:12:25,875
+Opening stock of each projected year is the closing stock of the year before. Closing stock is projected daily purchases multiplied by the stock days. Both are automatic.
+
+111
+00:12:25,875 --> 00:12:33,496
+The app shows projected sales, cost of goods sold, expenses and profit. Eligibility is worked out on the current estimated year figures.
+
+112
+00:12:33,496 --> 00:12:38,000
+Be ready to explain the reason behind every growth figure. Avoid unrealistic jumps.
+
+113
+00:12:38,900 --> 00:12:43,073
+Enter the total number of family members and how many of them earn.
+
+114
+00:12:43,073 --> 00:12:54,949
+Before you answer, check the loan details already shown in this application, in Section E and Step 2. If any loan is shown there, answer Yes and write its type and amount, so that both places match.
+
+115
+00:12:54,949 --> 00:12:57,838
+Choose the type of house: Pucca, Semi-Pucca or Kutcha.
+
+116
+00:12:57,838 --> 00:12:59,443
+Choose BPL or APL category.
+
+117
+00:12:59,443 --> 00:13:04,900
+If you say No household loan but an SHG loan is outstanding, Health Check will warn you.
+
+118
+00:13:05,800 --> 00:13:08,957
+All household income is a yearly figure, not monthly.
+
+119
+00:13:08,957 --> 00:13:13,516
+Type wages and salary of all earning members, then farming and livestock income.
+
+120
+00:13:13,516 --> 00:13:17,375
+Type rental income, then government transfers such as DBT and pension.
+
+121
+00:13:17,375 --> 00:13:21,233
+Type money received from family members elsewhere, and any other income.
+
+122
+00:13:21,233 --> 00:13:25,793
+Business income is added automatically from the projected profit. Do not type it.
+
+123
+00:13:25,793 --> 00:13:29,300
+Count only income that is regular and can be shown.
+
+124
+00:13:30,200 --> 00:13:33,677
+Household expenditure is yearly. Do not include business costs here.
+
+125
+00:13:33,677 --> 00:13:38,198
+Housing and utilities means house rent or upkeep, water, electricity and cooking gas.
+
+126
+00:13:38,198 --> 00:13:45,848
+Food and groceries means grains, vegetables, milk, oil and other daily needs. Transport and communication means bus fare, fuel and mobile recharge.
+
+127
+00:13:45,848 --> 00:13:50,020
+Education means fees, books and uniform. Medical means doctor, medicines and tests.
+
+128
+00:13:50,020 --> 00:13:56,975
+Social means festivals, weddings, religious and community expenses. Other expenses: anything else regular. EMIs are added automatically from Section E.
+
+129
+00:13:56,975 --> 00:14:00,800
+Enter realistic yearly figures. Do not leave out regular household costs.
+
+130
+00:14:01,700 --> 00:14:04,415
+K3 is fully automatic. Nothing to type here.
+
+131
+00:14:04,415 --> 00:14:08,827
+EMIs of the SHG, existing bank and informal loans come from Section E.
+
+132
+00:14:08,827 --> 00:14:11,882
+The EMI of the proposed new loan is added.
+
+133
+00:14:11,882 --> 00:14:20,027
+The app shows total monthly EMI and the net cash surplus left after all EMIs. If the surplus is negative, eligibility will be limited.
+
+134
+00:14:20,027 --> 00:14:24,100
+A negative surplus means the household cannot afford the loan at present.
+
+135
+00:14:24,1000 --> 00:14:30,425
+L1 is automatic. The loan amount, moratorium, repayment period and interest rate come from Step 2.
+
+136
+00:14:30,425 --> 00:14:37,207
+If there is a moratorium, interest keeps adding to the loan, so the EMI is calculated on a higher amount.
+
+137
+00:14:37,207 --> 00:14:46,362
+Projected sales, household income and household expenses are taken automatically from your earlier entries. They cannot be overridden. To change one, correct it in its own step.
+
+138
+00:14:46,362 --> 00:14:50,092
+EMI of the SHG loan and informal loan are taken automatically.
+
+139
+00:14:50,092 --> 00:14:54,500
+If a figure looks wrong, correct it in its own step, not here.
+
+140
+00:14:55,400 --> 00:15:06,097
+L2 is fully automatic. It shows the EMI on the proposed loan and the monthly surplus before and after it. Viable means a surplus remains. Not viable means a shortfall.
+
+141
+00:15:06,097 --> 00:15:16,080
+DSCR shows how many times the surplus covers the EMI, recommended up to 1.5. FOIR is the share of income going to EMIs. Keep it under 50 percent.
+
+142
+00:15:16,080 --> 00:15:23,924
+L3: safe EMI capacity is 50 percent of the surplus. The app shows the Maximum Loan Affordable and the Minimum Tenure needed.
+
+143
+00:15:23,924 --> 00:15:37,830
+If the loan amount requested differs from what the app calculates, the loan that can be sanctioned as per the existing data is the Maximum Loan Affordable shown here. Reduce the loan requested in Step 2 to that amount.
+
+144
+00:15:37,830 --> 00:15:43,891
+If it says Not Recommended, change the loan amount or tenure in Step 2 and check again.
+
+145
+00:15:43,891 --> 00:15:47,100
+Tenure can be extended only up to 60 months.
+
+146
+00:15:47,1000 --> 00:15:52,185
+Review the report and the recommendation: Recommend, Recommend with Conditions or Not Recommended.
+
+147
+00:15:52,185 --> 00:16:01,199
+Open Health Check in the header and fix every warning before sending. Data can be modified or revised at any time: go back, correct it, and check again.
+
+148
+00:16:01,199 --> 00:16:04,740
+Download the Financial Statements for Bank and the Common Loan Application.
+
+149
+00:16:04,740 --> 00:16:13,111
+Take printouts of the Loan Application and the Financial Statements. The member must sign every page of these hard copies. Attach self-certified copies of all documents.
+
+150
+00:16:13,111 --> 00:16:18,261
+Use Share or Share PDF to send. Save Submission keeps a copy on this device only.
+
+151
+00:16:18,261 --> 00:16:24,700
+Fill Gender, Education, ID and Address Proof, SHG ID, PIN code and Social Category so the loan application is complete.
+
+152
+00:16:52,500 --> 00:16:59,544
+Tap the green Smart Advisor button at the top. The Dashboard shows sales, profit, loans, EMI, surplus, pending documents and next actions.
+
+153
+00:16:59,544 --> 00:17:06,894
+Business Health rates operations, finances and sustainability as Strong, Satisfactory or Needs Improvement. Tap any line to see why and what to do.
+
+154
+00:17:06,894 --> 00:17:14,550
+Credit Readiness scores Business, Financial, Documents and Repayment. Every point is explained. It is a training indicator, not a bank score or CIBIL score.
+
+155
+00:17:14,550 --> 00:17:21,287
+If information is missing, the line shows n/a. Nothing is guessed. Answer the Yes, Some, No questions to complete the picture.
+
+156
+00:17:21,287 --> 00:17:26,800
+The limits used are shown in Assumptions and can be edited. Your form data does not change.
+
+157
+00:17:26,800 --> 00:17:31,700
+Use the score to learn what to improve first. It does not decide any loan.
+
+158
+00:17:34,700 --> 00:17:42,016
+Simulator: try another loan amount, rate, period and moratorium. See EMI, total interest, DSCR and FOIR at once. Your form is not changed.
+
+159
+00:17:42,016 --> 00:17:48,418
+Growth gives ideas for trading, manufacturing or service units. Calculated impacts use your own figures. They are examples, not promises.
+
+160
+00:17:48,418 --> 00:17:55,429
+Action plan lists what to do in 30 days, 90 days and 6 months. Mark each one Pending, In progress or Completed.
+
+161
+00:17:55,429 --> 00:18:00,002
+Mentor explains your own figures in simple, practical or detailed words. It works offline.
+
+162
+00:18:00,002 --> 00:18:07,623
+Learn has 12 short lessons with voice, quizzes and sample cases. Report makes an 11 section assessment to print, save as PDF or share.
+
+163
+00:18:07,623 --> 00:18:12,500
+In My Members, Backup all saves every member. Set a password to protect the file.

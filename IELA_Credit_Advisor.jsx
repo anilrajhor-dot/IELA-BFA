@@ -1,0 +1,3956 @@
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import { ChevronRight, ChevronLeft, HelpCircle, AlertTriangle, CheckCircle2, Printer, Landmark, MessageCircle, ClipboardList, X, Send, Loader2, Users, RefreshCw, Mic, MicOff, Share2, FileDown, FileText, Volume2 } from "lucide-react";
+
+// ---------------- finance helpers ----------------
+function pmt(principal, annualRatePct, months) {
+  const r = (Number(annualRatePct) || 0) / 100 / 12;
+  const p = Number(principal) || 0;
+  const n = Number(months) || 0;
+  if (!p || !n) return 0;
+  if (r === 0) return p / n;
+  const f = Math.pow(1 + r, n);
+  return (p * r * f) / (f - 1);
+}
+function maxLoanFromEmi(emi, annualRatePct, months) {
+  const r = (Number(annualRatePct) || 0) / 100 / 12;
+  const e = Number(emi) || 0;
+  const n = Number(months) || 0;
+  if (!e || !n) return 0;
+  if (r === 0) return e * n;
+  const f = Math.pow(1 + r, n);
+  return (e * (f - 1)) / (r * f);
+}
+function minTenure(principal, annualRatePct, emi) {
+  const r = (Number(annualRatePct) || 0) / 100 / 12;
+  const p = Number(principal) || 0;
+  const e = Number(emi) || 0;
+  if (!p || !e) return null;
+  if (r === 0) return Math.ceil(p / e);
+  if (e <= p * r) return null; // EMI can never cover interest — loan never pays off
+  return Math.ceil(Math.log(e / (e - p * r)) / Math.log(1 + r));
+}
+const num = (v) => Number(v) || 0;
+const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-IN");
+const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
+const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
+
+const APP_VERSION = "1.7.0";
+// Change log:
+// v1.7.0 — Discrepancy pop-up: pressing Next now shows a pop-up when serious issues exist (any "serious" Health
+//   Check item, Balance Sheet / total mismatches, negative COGS), listing each problem with its fix. Choose
+//   "Review & Fix" (opens the Health Check) or "Continue anyway". Minor warnings stay in the Health Check list
+//   (badge count in the header) so users are not nagged.
+// Change log:
+// v1.6.1 — Profit & Loss Account now shows Operating & Administrative Expenses headwise (Wages & Labour, Family
+//   Labour, Rent, Electricity & Fuel, Maintenance & Repairs, Transport, Packing, Commission, Bank Charges,
+//   GST/Taxes Paid, Depreciation, Other Expenditure 1/2 — whichever are non-zero) instead of one consolidated
+//   figure, on the Dr. side, in the on-screen panel, the Report, and all three PDFs. These line items are the
+//   exact same Step 3 figures already entered — they sum to exactly the same Operating & Administrative Expenses
+//   total used everywhere else (opexOnly), so nothing is duplicated or out of sync; where none of these fields
+//   are available to a caller, it falls back to the single consolidated line as before.
+// Change log:
+// v1.6.0 — Trading & P&L Account and Balance Sheet now presented in the classic two-column "T" ledger format
+//   small businesses/CAs actually prepare by hand, instead of a vertical statement list. No calculations changed
+//   — this only changes the layout, applied consistently across the on-screen Financial Statements panel, the
+//   Report step, and all three PDFs (Financial Statements, P&L+BS, Common Loan Application attachment pages).
+//   - Trading Account: Dr. (To Opening Stock, To Purchases, To Gross Profit c/d) / Cr. (By Sales, By Closing
+//     Stock). Profit & Loss Account: Dr. (To Expenses itemised by type, To Net Profit c/d) / Cr. (By Gross
+//     Profit b/d, By Other Income, By Govt Subsidy) — Gross Profit is carried down on the credit side of the
+//     P&L Account, exactly as small-business account books show it. Verified against this app's own Sunita
+//     General Store reference figures: Trading Account balances at ₹5,55,628 both sides (Gross Profit ₹1,62,808
+//     falls out as the balancing figure, matching the documented value exactly); P&L Account balances at
+//     ₹1,73,008 both sides (Net Profit ₹77,848 falls out as the balancing figure, matching the corrected net
+//     profit figure from the v1.1.0 accounting fix).
+//   - Balance Sheet now shows a full itemised breakup — Liabilities (Owner's Capital, Long-Term Liabilities,
+//     Current Liabilities) on the left, Assets (Fixed Assets, Other Assets, Current Assets) on the right, each
+//     broken into its line items with a sub-total — instead of only category lump sums. Last Year Actual is
+//     fully itemised; Year 2 Projected shows category totals only (labelled as such), since only totals are
+//     computed for the projection. The two sides' totals are shown independently (not forced equal), so a
+//     genuine Year 2 mismatch stays visible in the table itself, matching the existing "Balance Sheet Mismatch"
+//     warning banner shown alongside it.
+// v1.5.1 — Email ID is now a mandatory member detail (Step 1: Identity). It is picked up automatically by the
+//   existing mandatory-field Health Check (same mechanism as PAN/Mobile/Udyam/GST), so a missing Email ID now
+//   shows as "Missing mandatory member details" until filled in.
+//   - Corrected the Submissions wording ("shared with BPM" / "visible to anyone using this shared app link")
+//     back to accurately say submissions are saved on-device only, since this standalone HTML file has no
+//     server and cannot actually share data across devices/users — the earlier wording overstated what
+//     Save Submission does. To send a submission to someone else, use Share / Share PDF on the Report step.
+// Change log:
+// v1.5.0 — Mic (voice input) and speaker (read-aloud) added to every text and number field in the app (via the
+//   shared NumInput/TextInput components, so this covers Identity, Enterprise, Credit History, Financials,
+//   Household — everywhere). Tap the mic to speak a value instead of typing it; the app reads back what it
+//   captured. Tap the speaker at any time to hear the field's current value read aloud. Falls back gracefully
+//   (shows a message, typing still works) on browsers without Web Speech API support.
+// Change log:
+// v1.2.0 — Detailed CA-Style Financial Statements & Independent Balance Sheet Validation
+//   - Year 2/Year 3 P&L now properly COGS-based (Opening Stock rolls forward from Last Year's actual Closing
+//     Stock; Closing Stock is estimated via the same holding-period logic) instead of Sales − Purchases − Opex.
+//   - Year 2 Projected Balance Sheet: Owner's Capital is no longer a blind plug — rolled forward as Opening
+//     Capital + Net Profit − Drawings, then independently checked against Assets − Liabilities. A genuine
+//     mismatch now surfaces as a "Balance Sheet Mismatch" warning (Report, Panel, both PDFs, Health Check)
+//     instead of being silently hidden.
+//   - Trading & P&L now follows a proper CA-style sequence (Net Sales → COGS build-up → Gross Profit → Other
+//     Income → Operating Expenses → Interest itemised by loan type — SHG/Bank/Informal/Other Bank — → Net
+//     Profit), using only existing fields (no new inputs added).
+//   - Two new Health Check items: Negative COGS, Year 2 Balance Sheet Mismatch.
+//   - Fixed a display bug where Year 2/3 "Purchases/COGS" rows showed the old Sales-margin proxy instead of the
+//     real COGS figure.
+// v1.1.0 — corrected Net Profit to derive from Gross Profit (Opening/Closing Stock now flow through correctly).
+const STEPS = ["Identity / पहचान", "Enterprise & Loan / उद्यम व ऋण", "Financials / वित्तीय", "Projections / अनुमान", "Household / परिवार", "EMI Feasibility / ईएमआई व्यवहार्यता", "Report / रिपोर्ट"];
+
+// ---------------- generic field system ----------------
+function Help({ text }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative inline-block ml-1 align-middle">
+      <button type="button" onClick={() => setOpen(!open)} className="text-amber-700 hover:text-amber-600" aria-label="field help">
+        <HelpCircle size={14} />
+      </button>
+      {open && (
+        <div className="absolute z-20 left-0 top-6 w-60 bg-emerald-900 text-stone-50 text-xs rounded-md p-3 shadow-lg leading-relaxed">
+          {text}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function Field({ label, help, mandatory, auto, children }) {
+  return (
+    <label className="block mb-3">
+      <span className="flex items-center text-sm font-medium text-emerald-900">
+        {label}
+        {mandatory && <span className="text-red-700 ml-1">★</span>}
+        {auto && <span className="text-xs ml-1 px-1.5 py-0.5 rounded bg-red-50 text-red-700 font-semibold">AUTO</span>}
+        {help && <Help text={help} />}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function speakText(text, lang = "en-IN") {
+  if (!window.speechSynthesis || text === "" || text === null || text === undefined) return;
+  try {
+    window.speechSynthesis.cancel(); // stop any speech already in progress
+    const utter = new SpeechSynthesisUtterance(String(text));
+    utter.lang = lang;
+    utter.rate = 0.9;
+    window.speechSynthesis.speak(utter);
+  } catch (e) {
+    // speech synthesis not available — silently skip, typing/reading still works
+  }
+}
+function startVoiceInput(onResult, onError) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    onError && onError();
+    return null;
+  }
+  const rec = new SR();
+  rec.lang = "en-IN";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  rec.onresult = (e) => onResult(e.results[0][0].transcript);
+  rec.onerror = () => onError && onError();
+  rec.onend = () => onError && onError();
+  rec.start();
+  return rec;
+}
+function parseSpokenNumber(transcript) {
+  // Speech engines usually transcribe clearly-spoken numbers as digits already (e.g. "5,000"); this just
+  // strips commas/currency words and pulls out the numeric part.
+  const cleaned = transcript.replace(/,/g, "").replace(/rupees?|rs\.?/gi, "").trim();
+  const match = cleaned.match(/[\d.]+/);
+  return match ? match[0] : "";
+}
+
+function NumInput({ value, onChange, prefix = "₹" }) {
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState(false);
+  const recRef = useRef(null);
+
+  function toggleMic() {
+    if (listening) {
+      recRef.current && recRef.current.stop();
+      setListening(false);
+      return;
+    }
+    setMicError(false);
+    const rec = startVoiceInput(
+      (transcript) => {
+        const num = parseSpokenNumber(transcript);
+        if (num !== "") {
+          onChange(num);
+          speakText(num);
+        }
+        setListening(false);
+      },
+      () => setListening(false)
+    );
+    if (rec) {
+      recRef.current = rec;
+      setListening(true);
+    } else {
+      setMicError(true);
+    }
+  }
+
+  return (
+    <div>
+      <div className="mt-1 flex items-center border border-stone-400 rounded-md bg-white focus-within:ring-2 focus-within:ring-amber-600">
+        <span className="pl-3 text-stone-500 font-mono text-sm">{prefix}</span>
+        <input
+          type="number"
+          value={value}
+          onChange={(e) => onChange(e.target.value === "" ? "" : e.target.value)}
+          className="w-full px-2 py-2 outline-none font-mono text-sm bg-transparent min-w-0"
+          placeholder="0"
+        />
+        <button type="button" onClick={toggleMic} className={`px-2 py-2 shrink-0 ${listening ? "text-red-600 animate-pulse" : "text-stone-400"}`} aria-label="Speak to enter value">
+          {listening ? <MicOff size={16} /> : <Mic size={16} />}
+        </button>
+        <button type="button" onClick={() => speakText(value !== "" && value !== null && value !== undefined ? value : "empty")} className="pr-3 pl-1 py-2 shrink-0 text-stone-400" aria-label="Read value aloud">
+          <Volume2 size={16} />
+        </button>
+      </div>
+      {micError && <p className="text-xs text-red-600 mt-0.5">Voice input isn't supported on this browser — please type instead.</p>}
+    </div>
+  );
+}
+function TextInput({ value, onChange, placeholder }) {
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState(false);
+  const recRef = useRef(null);
+
+  function toggleMic() {
+    if (listening) {
+      recRef.current && recRef.current.stop();
+      setListening(false);
+      return;
+    }
+    setMicError(false);
+    const rec = startVoiceInput(
+      (transcript) => {
+        onChange(transcript);
+        speakText(transcript);
+        setListening(false);
+      },
+      () => setListening(false)
+    );
+    if (rec) {
+      recRef.current = rec;
+      setListening(true);
+    } else {
+      setMicError(true);
+    }
+  }
+
+  return (
+    <div>
+      <div className="mt-1 flex items-center border border-stone-400 rounded-md bg-white focus-within:ring-2 focus-within:ring-amber-600">
+        <input
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full px-3 py-2 outline-none text-sm bg-transparent min-w-0"
+        />
+        <button type="button" onClick={toggleMic} className={`px-2 py-2 shrink-0 ${listening ? "text-red-600 animate-pulse" : "text-stone-400"}`} aria-label="Speak to enter value">
+          {listening ? <MicOff size={16} /> : <Mic size={16} />}
+        </button>
+        <button type="button" onClick={() => speakText(value || "empty")} className="pr-3 pl-1 py-2 shrink-0 text-stone-400" aria-label="Read value aloud">
+          <Volume2 size={16} />
+        </button>
+      </div>
+      {micError && <p className="text-xs text-red-600 mt-0.5">Voice input isn't supported on this browser — please type instead.</p>}
+    </div>
+  );
+}
+function DateInput({ value, onChange }) {
+  return (
+    <input
+      type="date"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="mt-1 w-full px-3 py-2 border border-stone-400 rounded-md bg-white outline-none focus:ring-2 focus:ring-amber-600 text-sm"
+    />
+  );
+}
+function SelectInput({ value, onChange, opts }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="mt-1 w-full px-3 py-2 border border-stone-400 rounded-md bg-white outline-none focus:ring-2 focus:ring-amber-600 text-sm"
+    >
+      <option value="" disabled hidden>— Select / चुनें —</option>
+      {opts.map((o) => <option key={o}>{o}</option>)}
+    </select>
+  );
+}
+function AutoValue({ value }) {
+  return <div className="mt-1 px-3 py-2 rounded-md bg-green-50 text-teal-700 font-mono text-sm">{value}</div>;
+}
+
+function renderField(f, obj, setObj) {
+  const set = (v) => setObj({ ...obj, [f.k]: v });
+  return (
+    <Field key={f.k} label={f.l} help={f.help} mandatory={f.mandatory}>
+      {f.type === "number" ? <NumInput prefix={f.prefix || "₹"} value={obj[f.k]} onChange={set} />
+        : f.type === "date" ? <DateInput value={obj[f.k]} onChange={set} />
+        : f.type === "select" ? <SelectInput value={obj[f.k]} onChange={set} opts={f.opts} />
+        : <TextInput value={obj[f.k]} onChange={set} placeholder={f.placeholder} />}
+    </Field>
+  );
+}
+function FieldGrid({ fields, obj, setObj }) {
+  return <>{fields.map((f) => renderField(f, obj, setObj))}</>;
+}
+
+function Banner({ tone, children }) {
+  const styles = {
+    warn: "bg-amber-50 border-amber-600 text-amber-800",
+    danger: "bg-red-50 border-red-700 text-red-800",
+    ok: "bg-green-100 border-green-700 text-green-800",
+  };
+  return (
+    <div className={`border-l-4 rounded-r-md px-3 py-2 text-sm mb-3 flex items-start gap-2 ${styles[tone]}`}>
+      {tone === "ok" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
+      <span>{children}</span>
+    </div>
+  );
+}
+function Row({ label, value, last, bold, auto, help }) {
+  return (
+    <div className={`flex justify-between py-1 ${!last ? "border-b border-stone-200" : ""} ${bold ? "font-semibold" : ""}`}>
+      <span className="text-stone-600 flex items-center">{label}{help && <Help text={help} />}</span>
+      <span className={`mono font-medium ${auto ? "text-red-700" : ""}`}>{value}</span>
+    </div>
+  );
+}
+function Card({ title, children }) {
+  return (
+    <div className="bg-white rounded-lg border border-stone-300 p-3 text-sm mb-4">
+      {title && <p className="text-xs font-semibold uppercase tracking-wide text-stone-500 mb-2">{title}</p>}
+      {children}
+    </div>
+  );
+}
+function SubHeading({ children }) {
+  return <h3 className="text-xs font-bold uppercase tracking-wide text-amber-600 mt-5 mb-2">{children}</h3>;
+}
+
+// Classic two-column "T" ledger account (Dr. left / Cr. right) — used for the Trading Account and the Profit &
+// Loss Account, exactly as small businesses/CAs prepare them by hand.
+function LedgerAccount({ title, dr, cr }) {
+  const drTotal = dr.reduce((s, r) => s + (r.amount || 0), 0);
+  const crTotal = cr.reduce((s, r) => s + (r.amount || 0), 0);
+  const grand = Math.max(drTotal, crTotal);
+  const Side = ({ side, rows }) => (
+    <div className={side === "dr" ? "border-r border-stone-300" : ""}>
+      <div className="flex justify-between px-2 py-1 bg-stone-200 font-semibold border-b border-stone-300">
+        <span>{side === "dr" ? "Dr." : "Cr."}</span><span>Amount (₹)</span>
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className={`flex justify-between gap-2 px-2 py-1 ${r.bold ? "font-semibold border-t border-stone-300" : "border-b border-stone-100"}`}>
+          <span className={r.auto ? "text-red-700" : ""}>{side === "dr" ? "To " : "By "}{r.label}</span>
+          <span className="mono shrink-0">{inr(r.amount)}</span>
+        </div>
+      ))}
+      <div className="flex justify-between px-2 py-1 bg-stone-100 font-bold border-t-2 border-stone-400">
+        <span>Total</span><span className="mono">{inr(grand)}</span>
+      </div>
+    </div>
+  );
+  return (
+    <div className="border border-stone-300 rounded-md overflow-hidden mb-3">
+      <div className="bg-emerald-900 text-stone-50 text-center text-xs font-bold py-1.5 serif">{title}</div>
+      <div className="grid grid-cols-2 text-xs">
+        <Side side="dr" rows={dr} />
+        <Side side="cr" rows={cr} />
+      </div>
+    </div>
+  );
+}
+
+// Classic two-column Balance Sheet — Liabilities (left) / Assets (right), each broken into categorised,
+// itemised sections with sub-totals, exactly as small businesses prepare it.
+function BalanceSheetBreakupTable({ title, liabSections, assetSections, note }) {
+  const liabTotal = liabSections.reduce((s, sec) => s + sec.total, 0);
+  const assetTotal = assetSections.reduce((s, sec) => s + sec.total, 0);
+  // NOTE: liabTotal and assetTotal are shown as-is (NOT forced equal) so a genuine mismatch (e.g. the Year 2
+  // projection, where Owner's Capital is rolled forward rather than plugged) is visible here too, consistent
+  // with the separate "Balance Sheet Mismatch" warning shown below this table when they differ.
+  const Side = ({ side, sections, total }) => (
+    <div className={side === "liab" ? "border-r border-stone-300" : ""}>
+      <div className="px-2 py-1 bg-stone-200 font-semibold border-b border-stone-300">{side === "liab" ? "Liabilities" : "Assets"}</div>
+      {sections.map((sec, i) => (
+        <div key={i} className="border-b border-stone-200">
+          <div className="px-2 pt-1 text-stone-500 font-semibold uppercase text-[10px]">{sec.heading}</div>
+          {sec.items.map((it, j) => (
+            <div key={j} className="flex justify-between gap-2 px-2 py-0.5">
+              <span className={it.auto ? "text-red-700" : ""}>{it.label}</span>
+              <span className="mono shrink-0">{inr(it.amount)}</span>
+            </div>
+          ))}
+          <div className="flex justify-between px-2 py-0.5 font-semibold border-t border-stone-100">
+            <span>Total {sec.heading}</span><span className="mono">{inr(sec.total)}</span>
+          </div>
+        </div>
+      ))}
+      <div className={`flex justify-between px-2 py-1 bg-stone-100 font-bold border-t-2 border-stone-400`}>
+        <span>TOTAL {side === "liab" ? "LIABILITIES" : "ASSETS"}</span><span className="mono">{inr(total)}</span>
+      </div>
+    </div>
+  );
+  return (
+    <div className="border border-stone-300 rounded-md overflow-hidden mb-3">
+      <div className="bg-emerald-900 text-stone-50 text-center text-xs font-bold py-1.5 serif">{title}</div>
+      <div className="grid grid-cols-2 text-xs">
+        <Side side="liab" sections={liabSections} total={liabTotal} />
+        <Side side="asset" sections={assetSections} total={assetTotal} />
+      </div>
+      {note && <p className="text-[11px] text-stone-500 px-2 py-1 border-t border-stone-200">{note}</p>}
+    </div>
+  );
+}
+
+// ---------------- field definitions (mirrors the specimen sheets) ----------------
+const SHG_FIELDS = [
+  { k: "block", l: "Block / ब्लॉक", type: "text" }, { k: "gp", l: "Gram Panchayat / ग्राम पंचायत", type: "text" },
+  { k: "village", l: "Village / गांव", type: "text" }, { k: "shgName", l: "Name of SHG / एसएचजी का नाम", type: "text" },
+  { k: "shgId", l: "DAY NRLM SHG ID / डे-एनआरएलएम एसएचजी आईडी", type: "text" },
+  { k: "district", l: "District / जिला", type: "text" }, { k: "state", l: "State / राज्य", type: "text" },
+  { k: "bankName", l: "Bank Name / बैंक का नाम", type: "text" }, { k: "branchName", l: "Branch Name / शाखा का नाम", type: "text" },
+  { k: "ifsc", l: "IFSC Code / आईएफएससी कोड", type: "text" }, { k: "sbAccount", l: "SB Account Number / बचत खाता संख्या", type: "text" },
+];
+const MEMBER_FIELDS = [
+  { k: "memberName", l: "Member Name / सदस्य का नाम", type: "text" }, { k: "fatherHusband", l: "Father / Husband Name / पिता / पति का नाम", type: "text" },
+  { k: "memberId", l: "Member ID / सदस्य आईडी", type: "text" }, { k: "dob", l: "Date of Birth / जन्म तिथि", type: "date" },
+  { k: "gender", l: "Gender / लिंग", type: "select", opts: ["Female", "Male", "Other"] },
+  { k: "eduQualification", l: "Educational Qualification / शैक्षणिक योग्यता", type: "text" },
+  { k: "pan", l: "PAN Number / पैन संख्या", type: "text", mandatory: true },
+  { k: "mobile", l: "Mobile Number / मोबाइल नंबर", type: "text", mandatory: true },
+  { k: "email", l: "Email ID / ईमेल आईडी", type: "text", mandatory: true },
+  { k: "idProofDocument", l: "ID Proof Document (e.g. Voter ID/Driving Licence/Passport) / पहचान प्रमाण दस्तावेज़", type: "text" },
+  { k: "idProofNo", l: "ID Proof Document No. / पहचान प्रमाण संख्या", type: "text" },
+  { k: "addressProofDocument", l: "Address Proof Document (e.g. Electricity Bill/Voter ID) / पता प्रमाण दस्तावेज़", type: "text" },
+  { k: "addressProofNo", l: "Address Proof Document No. / पता प्रमाण संख्या", type: "text" },
+  { k: "udyam", l: "Udyam Registration No. / उद्यम पंजीकरण संख्या", type: "text", mandatory: true }, { k: "gst", l: "GST Registration No. / जीएसटी पंजीकरण संख्या", type: "text", mandatory: true },
+  { k: "memberBankName", l: "Bank Name (Member) / बैंक का नाम (सदस्य)", type: "text" }, { k: "memberBranchName", l: "Branch Name (Member) / शाखा का नाम (सदस्य)", type: "text" },
+  { k: "memberIfsc", l: "IFSC Code (Member) / आईएफएससी कोड (सदस्य)", type: "text" }, { k: "memberSbAccount", l: "SB Account No. (Member) / बचत खाता संख्या (सदस्य)", type: "text" },
+  { k: "vittaSakhi", l: "Name of Vitta Sakhi / CRP-EP / वित्त सखी / सीआरपी-ईपी का नाम", type: "text" }, { k: "dateOfVisit", l: "Date of Visit / यात्रा की तिथि", type: "date" },
+];
+const DOCUMENTS = [
+  { k: "aadhaarCard", l: "Aadhaar Card / आधार कार्ड", mandatory: true }, { k: "panCard", l: "PAN Card / पैन कार्ड", mandatory: true },
+  { k: "mobileLinked", l: "Mobile No. linked to Aadhaar / आधार से जुड़ा मोबाइल नंबर", mandatory: true },
+  { k: "gstCert", l: "GST Certificate (if registered) / जीएसटी प्रमाणपत्र (यदि पंजीकृत हो)", mandatory: true }, { k: "udyamCert", l: "Udyam / MSME Registration Certificate / उद्यम / एमएसएमई पंजीकरण प्रमाणपत्र", mandatory: true },
+  { k: "passbook6mo", l: "Bank Passbook / Statement – 6 months / बैंक पासबुक / विवरण – 6 महीने", mandatory: false }, { k: "shgPassbook", l: "SHG Passbook / एसएचजी पासबुक", mandatory: false },
+  { k: "addressProof", l: "Proof of Business Address / व्यवसाय पते का प्रमाण", mandatory: false }, { k: "premisesPhoto", l: "Photograph of Business Premises / व्यवसाय परिसर की फोटो", mandatory: false },
+  { k: "quotation", l: "Quotation / Invoice (Asset Purchase) / कोटेशन / चालान (परिसंपत्ति खरीद)", mandatory: false },
+];
+
+const ENTERPRISE_FIELDS = [
+  { k: "enterpriseName", l: "Enterprise Name / उद्यम का नाम", type: "text" }, { k: "enterpriseType", l: "Type of Enterprise / उद्यम का प्रकार", type: "select", opts: ["Trading", "Manufacturing", "Services"] },
+  { k: "constitution", l: "Constitution / गठन", type: "select", opts: ["Proprietary", "Partnership", "Other"] },
+  { k: "activityType", l: "Type of Business Activity / व्यावसायिक गतिविधि का प्रकार", type: "text" }, { k: "startDate", l: "Business Start Date / व्यवसाय प्रारंभ तिथि", type: "date" },
+  { k: "currentActivity", l: "Current Business Activity / वर्तमान व्यावसायिक गतिविधि", type: "text" }, { k: "plannedActivity", l: "Planned Activity (post loan) / योजनाबद्ध गतिविधि (ऋण के बाद)", type: "text" },
+  { k: "businessAddress", l: "Business Address / व्यवसाय का पता", type: "text" }, { k: "districtState", l: "District / State / जिला / राज्य", type: "text" },
+  { k: "pinCode", l: "PIN Code / पिन कोड", type: "text" },
+  { k: "premises", l: "Business Premises / व्यवसाय परिसर", type: "select", opts: ["Owned", "Rented"] }, { k: "monthlyRent", l: "Monthly Rent if Rented / किराए पर होने पर मासिक किराया", type: "number" },
+  { k: "experience", l: "Business Experience (Years) / व्यवसाय अनुभव (वर्ष)", type: "number", prefix: "#" }, { k: "employees", l: "No. of Employees / कर्मचारियों की संख्या", type: "number", prefix: "#" },
+  { k: "recordsAvailable", l: "Business Records Available / व्यवसाय रिकॉर्ड उपलब्ध", type: "select", opts: ["Yes", "No"] }, { k: "recordsType", l: "Type of Records Maintained / रखे गए रिकॉर्ड का प्रकार", type: "text" },
+  { k: "socialCategory", l: "Social Category / सामाजिक श्रेणी", type: "select", opts: ["SC", "ST", "OBC", "General"] },
+  { k: "shopsActRegn", l: "Regn. under Shops & Establishment Act (No.) / दुकान व स्थापना अधिनियम पंजीकरण संख्या", type: "text" },
+];
+const CREDIT_HISTORY_FIELDS = [
+  { k: "memberSince", l: "Member of SHG Since (Year) / एसएचजी सदस्यता वर्ष", type: "number", prefix: "#" }, { k: "loansLast3Yrs", l: "No. of Loans from SHG (Last 3 Yrs) / एसएचजी से ऋणों की संख्या (पिछले 3 वर्ष)", type: "number", prefix: "#" },
+  { k: "lastLoanAmount", l: "Amount of Last SHG Loan / पिछले एसएचजी ऋण की राशि", type: "number" }, { k: "highestLoanEver", l: "Highest SHG Loan Ever / अब तक का सर्वाधिक एसएचजी ऋण", type: "number" },
+  { k: "shgLoanOutstanding", l: "SHG Loan Outstanding / बकाया एसएचजी ऋण", type: "number", help: "Auto-links to Balance Sheet current liabilities. / तुलन पत्र की चालू देनदारियों से स्वतः जुड़ा।" },
+  { k: "shgEmi", l: "Monthly EMI Payable to SHG / एसएचजी को देय मासिक ईएमआई", type: "number" }, { k: "shgInterestRate", l: "Interest Rate on SHG Loan (% p.a.) / एसएचजी ऋण पर ब्याज दर (% वार्षिक)", type: "number", prefix: "%" },
+  { k: "emiDelays", l: "EMI Delays >30 days (last 12 months) / ईएमआई विलंब >30 दिन (पिछले 12 महीने)", type: "number", prefix: "#" },
+  { k: "cumulativeShgSavings", l: "Cumulative SHG Savings / संचित एसएचजी बचत", type: "number", help: "Auto-links to Balance Sheet current assets. / तुलन पत्र की चालू परिसंपत्तियों से स्वतः जुड़ा।" },
+  { k: "ownSbSavings", l: "Savings in Own Bank SB A/c / स्वयं के बचत खाते में जमा", type: "number" }, { k: "fdRd", l: "FD / RD with Bank / बैंक में एफडी / आरडी", type: "number" },
+  { k: "otherSavings", l: "Any Other Savings / Investment / कोई अन्य बचत / निवेश", type: "number" },
+  { k: "bankLoanOutstanding", l: "Bank Loan Outstanding / बकाया बैंक ऋण", type: "number", help: "Auto-links to Balance Sheet long-term liabilities (Bank Term Loan). / तुलन पत्र की दीर्घकालिक देनदारियों से स्वतः जुड़ा।" },
+  { k: "bankLoanEmi", l: "Bank Loan Monthly EMI / बैंक ऋण मासिक ईएमआई", type: "number" },
+  { k: "bankLoanInterestRate", l: "Interest Rate on Bank Loan (% p.a.) / बैंक ऋण पर ब्याज दर (% वार्षिक)", type: "number", prefix: "%" },
+  { k: "informalLoan", l: "Informal Loan – Family / Friends / अनौपचारिक ऋण – परिवार / मित्र", type: "number" },
+  { k: "informalLoanEmi", l: "Informal Loan Monthly EMI / अनौपचारिक ऋण मासिक ईएमआई", type: "number" },
+  { k: "informalLoanInterestRate", l: "Interest Rate on Informal Loan (% p.a.) / अनौपचारिक ऋण पर ब्याज दर (% वार्षिक)", type: "number", prefix: "%" },
+  { k: "cibilScore", l: "CIBIL Score (if available) / सिबिल स्कोर (यदि उपलब्ध हो)", type: "text", placeholder: "e.g. NTC" },
+];
+const F1_FIELDS = [
+  { k: "marginSource", l: "Source of Margin Money / मार्जिन मनी का स्रोत", type: "select", opts: ["Bank Savings Account", "SHG Savings", "Savings in Business", "Other"] },
+  { k: "facilityType", l: "Loan Facility Type / ऋण सुविधा प्रकार", type: "select", opts: ["Term Loan", "Working Capital", "Composite"] },
+  { k: "tenureMonths", l: "Repayment Period Requested (Months, EMI-paying period — EXCLUDING moratorium) / अनुरोधित पुनर्भुगतान अवधि (महीने, केवल ईएमआई अवधि — अधिस्थगन को छोड़कर)", type: "number", prefix: "#" },
+  { k: "proposedEmi", l: "Proposed Monthly EMI (auto-suggested from PMT, override if needed) / प्रस्तावित मासिक ईएमआई (स्वतः सुझाई गई, आवश्यकता होने पर बदलें)", type: "number" },
+  { k: "interestRate", l: "Interest Rate Informed to Applicant (% p.a.) / आवेदक को बताई गई ब्याज दर (% वार्षिक)", type: "number", prefix: "%" },
+];
+const F2_FIELDS = [
+  { k: "wcPurpose", l: "Purpose of Working Capital Loan / कार्यशील पूंजी ऋण का उद्देश्य", type: "text" }, { k: "wcStockType", l: "Type of Raw Material / Stock / कच्चे माल / स्टॉक का प्रकार", type: "text" },
+  { k: "wcCycleDays", l: "Total Working Capital Cycle (Days) / कुल कार्यशील पूंजी चक्र (दिन)", type: "number", prefix: "#", help: "Net cycle = Raw Material + Stock + Debtors − Suppliers' Credit. The split is set automatically based on Type of Enterprise (Step 2) — Trading has no Raw Material stage (buys and resells as-is); Manufacturing holds both Raw Material and Finished Goods; Services holds little finished-goods stock but some Raw Material/consumables. Debtors is the residual so the total always matches exactly. Default 90. / निवल चक्र = कच्चा माल + स्टॉक + देनदार − आपूर्तिकर्ता उधार। विभाजन उद्यम के प्रकार पर आधारित है।" },
+];
+const F3_FIELDS = [
+  { k: "tlPurpose", l: "Purpose of Term Loan / टर्म लोन का उद्देश्य", type: "text" }, { k: "assetDescription", l: "Description of Asset / परिसंपत्ति का विवरण", type: "text" },
+  { k: "newOrReplacement", l: "New Purchase or Replacement? / नई खरीद या प्रतिस्थापन?", type: "select", opts: ["New Purchase", "Replacement"] },
+  { k: "assetLife", l: "Estimated Life of Asset (Years) / परिसंपत्ति का अनुमानित जीवनकाल (वर्ष)", type: "number", prefix: "#" }, { k: "supplierName", l: "Supplier / Vendor Name and Location / आपूर्तिकर्ता / विक्रेता का नाम व स्थान", type: "text" },
+  { k: "moratoriumMonths", l: "Moratorium Period (Months, before EMI starts) / अधिस्थगन अवधि (महीने, ईएमआई शुरू होने से पहले)", type: "number", prefix: "#", help: "A payment-free grace period BEFORE the first EMI is due (e.g. time to install/commission the asset) — this is IN ADDITION TO the Repayment Period below, not part of it. Total Loan Period = Moratorium + Repayment Period. Interest still accrues during the moratorium and gets added to the loan principal, so the EMI (once it starts) is calculated on a slightly higher amount. Leave 0 if there's no moratorium. / यह पहली ईएमआई से पहले की अतिरिक्त भुगतान-मुक्त अवधि है (पुनर्भुगतान अवधि से अलग)। कुल ऋण अवधि = अधिस्थगन + पुनर्भुगतान अवधि।" },
+];
+
+const H2_EXPENDITURE_FIELDS = [
+  { k: "wages", l: "Wages & Labour (paid workers) / मजदूरी व श्रम (भुगतान किए गए श्रमिक)" }, { k: "familyLabour", l: "Family Labour (imputed value) / पारिवारिक श्रम (अनुमानित मूल्य)" },
+  { k: "rent", l: "Rent of Business Premises / व्यवसाय परिसर का किराया" }, { k: "electricity", l: "Electricity & Fuel / बिजली व ईंधन" }, { k: "maintenance", l: "Maintenance & Repairs / रखरखाव व मरम्मत" },
+  { k: "transport", l: "Transport & Delivery Charges / परिवहन व डिलीवरी शुल्क" }, { k: "packing", l: "Packing & Packaging / पैकिंग व पैकेजिंग" }, { k: "commission", l: "Commission to Agents / Middlemen / एजेंट/बिचौलियों को कमीशन" },
+  { k: "bankCharges", l: "Bank Charges & Other Finance Costs / बैंक शुल्क व अन्य वित्त लागत" }, { k: "gstPaid", l: "GST / Taxes Paid / जीएसटी / भुगतान किया गया कर" }, { k: "depreciation", l: "Depreciation on Assets (estimated) / परिसंपत्तियों पर मूल्यह्रास (अनुमानित)" },
+  { k: "otherExp1", l: "Other Expenditure 1 / अन्य व्यय 1" }, { k: "otherExp2", l: "Other Expenditure 2 / अन्य व्यय 2" },
+];
+const CL_FIELDS = [
+  { k: "clBankLoanST", l: "Other Bank Loan / OD Outstanding – Short Term (if different from Section E) / अन्य बैंक ऋण / ओडी – अल्पकालिक (यदि Section E से भिन्न हो)" },
+  { k: "clAdvanceReceived", l: "Advance Received from Customers / ग्राहकों से प्राप्त अग्रिम" }, { k: "clGstPayable", l: "GST / Tax Payable / जीएसटी / देय कर" },
+  { k: "clOther", l: "Other Current Liabilities / अन्य चालू देनदारियां" },
+];
+const LTL_FIELDS = [{ k: "ltOther", l: "Other Long-Term Liabilities / अन्य दीर्घकालिक देनदारियां" }];
+const CA_FIELDS = [
+  { k: "cashInHand", l: "Cash in Hand / हाथ में नकद" },
+  { k: "advancePaidSuppliers", l: "Advance Paid to Suppliers / आपूर्तिकर्ताओं को दिया गया अग्रिम" },
+  { k: "otherCA", l: "Other Current Assets / अन्य चालू परिसंपत्तियां" },
+];
+const FA_FIELDS = [
+  { k: "landBuilding", l: "Land & Building / भूमि व भवन" }, { k: "plantMachinery", l: "Plant & Machinery / संयंत्र व मशीनरी" }, { k: "toolsEquipment", l: "Tools & Small Equipment / औजार व छोटे उपकरण" },
+  { k: "furniture", l: "Furniture & Fixtures / फर्नीचर व फिक्सचर" }, { k: "vehicle", l: "Two-Wheeler / Delivery Vehicle / दोपहिया / डिलीवरी वाहन" }, { k: "otherFA", l: "Other Fixed Assets / अन्य स्थायी परिसंपत्तियां" },
+];
+const OA_FIELDS = [{ k: "securityDeposits", l: "Security Deposits Paid / जमा की गई सुरक्षा राशि" }, { k: "otherAssets", l: "Other Assets / अन्य परिसंपत्तियां" }];
+
+// ---------------- Classic ledger-format builders (single source — feeds on-screen panels, Report, both PDFs) ----------------
+// Traditional Trading & Profit and Loss Account exactly as small Indian businesses/CAs prepare it in two separate
+// "T" accounts: Dr. (left, "To ...") and Cr. (right, "By ..."). Gross Profit is carried down ("c/d") on the Dr
+// side of the Trading Account (the balancing figure) and brought down ("b/d") on the Cr side of the P&L Account —
+// this is why it appears on the right in the P&L Account, as requested. No new calculations — reuses the existing
+// calc figures (COGS/GP/NP) exactly as already computed; this only changes how they are laid out.
+function buildTradingPLLedger(calc, openingStock, govtSubsidy, h2) {
+  const trading = {
+    dr: [
+      { label: "Opening Stock", amount: num(openingStock) },
+      { label: "Purchases", amount: calc.totalPurchases, auto: true },
+      { label: "Gross Profit c/d", amount: calc.grossProfit, bold: true, auto: true },
+    ],
+    cr: [
+      { label: "Sales", amount: calc.totalSales, auto: true },
+      { label: "Closing Stock", amount: calc.closingStock, auto: true },
+    ],
+  };
+  const dr = [];
+  // Headwise Operating & Administrative Expenses (single source — these line items sum to exactly calc.opexOnly,
+  // the same figure used everywhere else, so nothing is duplicated or out of sync).
+  const expenseHeads = (h2 ? H2_EXPENDITURE_FIELDS.map((f) => ({ label: shortLabel(f.l), amount: num(h2[f.k]) })) : []).filter((x) => x.amount > 0);
+  if (expenseHeads.length) {
+    dr.push(...expenseHeads);
+  } else if (calc.opexOnly > 0) {
+    dr.push({ label: "Operating & Administrative Expenses", amount: calc.opexOnly, auto: true });
+  }
+  if (num(calc.interestShgFinal) > 0) dr.push({ label: "Interest on SHG Loan", amount: calc.interestShgFinal, auto: true });
+  if (num(calc.interestBankFinal) > 0) dr.push({ label: "Interest on Bank Loan", amount: calc.interestBankFinal, auto: true });
+  if (num(calc.interestInformalFinal) > 0) dr.push({ label: "Interest on Informal Loan", amount: calc.interestInformalFinal, auto: true });
+  if (num(calc.interestOtherBankFinal) > 0) dr.push({ label: "Interest on Other Bank Loan/OD", amount: calc.interestOtherBankFinal, auto: true });
+  dr.push({ label: "Net Profit c/d", amount: calc.netProfit, bold: true, auto: true });
+  const cr = [{ label: "Gross Profit b/d", amount: calc.grossProfit, bold: true, auto: true }];
+  if (calc.totalOtherIncome > 0) cr.push({ label: "Other Income", amount: calc.totalOtherIncome, auto: true });
+  if (num(govtSubsidy) > 0) cr.push({ label: "Government Subsidy/Grant", amount: num(govtSubsidy) });
+  return { trading, pl: { dr, cr } };
+}
+
+// Classic small-business Balance Sheet: Liabilities (left) / Assets (right), each broken into categorised,
+// itemised sections with sub-totals — exactly the format most small traders' account books use, rather than a
+// single lump total per category. Items with a zero amount are omitted for brevity. No new calculations — reuses
+// the existing totalCL/totalLTL/totalFA/totalOA/totalCA/ownersCapital figures exactly as already computed.
+function shortLabel(l) { return l.split(" / ")[0]; }
+function buildBalanceSheetBreakup(calc, credit, h3) {
+  const liabSections = [
+    { heading: "Owner's Capital / Net Worth", items: [], total: calc.ownersCapital },
+    {
+      heading: "Long-Term Liabilities",
+      items: [
+        { label: "Bank Term Loan Outstanding", amount: num(credit.bankLoanOutstanding) },
+        ...LTL_FIELDS.map((f) => ({ label: shortLabel(f.l), amount: num(h3[f.k]) })),
+      ].filter((x) => x.amount > 0),
+      total: calc.totalLTL,
+    },
+    {
+      heading: "Current Liabilities",
+      items: [
+        { label: "SHG Loan Outstanding", amount: num(credit.shgLoanOutstanding) },
+        { label: "Informal Loan (Family/Friends)", amount: num(credit.informalLoan) },
+        { label: "Trade Creditors (auto)", amount: calc.creditorsAuto, auto: true },
+        ...CL_FIELDS.map((f) => ({ label: shortLabel(f.l), amount: num(h3[f.k]) })),
+      ].filter((x) => x.amount > 0),
+      total: calc.totalCL,
+    },
+  ];
+  const assetSections = [
+    {
+      heading: "Fixed Assets",
+      items: FA_FIELDS.map((f) => ({ label: shortLabel(f.l), amount: num(h3[f.k]) })).filter((x) => x.amount > 0),
+      total: calc.totalFA,
+    },
+    {
+      heading: "Other Assets",
+      items: OA_FIELDS.map((f) => ({ label: shortLabel(f.l), amount: num(h3[f.k]) })).filter((x) => x.amount > 0),
+      total: calc.totalOA,
+    },
+    {
+      heading: "Current Assets",
+      items: [
+        { label: "Cash in Hand", amount: num(h3.cashInHand) },
+        { label: "Cumulative SHG Savings", amount: num(credit.cumulativeShgSavings) },
+        { label: "Own Savings Bank Balance", amount: num(credit.ownSbSavings) },
+        { label: "Fixed / Recurring Deposits", amount: num(credit.fdRd) },
+        { label: "Other Savings", amount: num(credit.otherSavings) },
+        { label: "Closing Stock (auto)", amount: calc.closingStock, auto: true },
+        { label: "Debtors / Receivables (auto)", amount: calc.debtorsAuto, auto: true },
+        { label: "Advance Paid to Suppliers", amount: num(h3.advancePaidSuppliers) },
+        { label: "Other Current Assets", amount: num(h3.otherCA) },
+      ].filter((x) => x.amount > 0),
+      total: calc.totalCA,
+    },
+  ];
+  return { liabSections, assetSections };
+}
+// Year 2 projection only has category-level totals (ownersCapitalY2/ltlY2/clY2/faY2/oaY2/caY2), not itemised
+// sub-figures, so it uses the same two-column Liabilities/Assets layout with totals only per category.
+function buildBalanceSheetBreakupY2(calc) {
+  return {
+    liabSections: [
+      { heading: "Owner's Capital / Net Worth (rolled forward)", items: [], total: calc.ownersCapitalY2 },
+      { heading: "Long-Term Liabilities", items: [], total: calc.ltlY2 },
+      { heading: "Current Liabilities", items: [], total: calc.clY2 },
+    ],
+    assetSections: [
+      { heading: "Fixed Assets", items: [], total: calc.faY2 },
+      { heading: "Other Assets", items: [], total: calc.oaY2 },
+      { heading: "Current Assets", items: [], total: calc.caY2 },
+    ],
+  };
+}
+
+// How the Working Capital Cycle (Raw Material + Stock/Finished Goods + Debtors − Suppliers' Credit) splits by
+// business type. Trading buys and resells without converting anything, so it has no Raw Material stage — just
+// Stock (goods for resale). Manufacturing holds both Raw Material (before conversion) and Finished Goods (after)
+// separately. Services holds little/no finished-goods stock but typically holds some Raw Material/consumables for
+// the service delivered, and waits mainly on debtor payments. All fractions are of the total cycle entered;
+// Debtors is always the residual so the net formula lands exactly on that total (e.g. 90 days).
+const HOLDING_COMPOSITION = {
+  Trading: { rmFrac: 0, stockFrac: 0.55, suppliersFrac: 0.08 },
+  Manufacturing: { rmFrac: 0.25, stockFrac: 0.45, suppliersFrac: 0.06 },
+  Services: { rmFrac: 0.15, stockFrac: 0, suppliersFrac: 0.05 },
+};
+function holdingComposition(enterpriseType, totalDays) {
+  const comp = HOLDING_COMPOSITION[enterpriseType] || HOLDING_COMPOSITION.Trading;
+  const rawMaterialDays = Math.round(totalDays * comp.rmFrac);
+  const stockHoldingDays = Math.round(totalDays * comp.stockFrac);
+  const suppliersDays = Math.round(totalDays * comp.suppliersFrac);
+  const debtorsDays = totalDays - rawMaterialDays - stockHoldingDays + suppliersDays;
+  return { rawMaterialDays, stockHoldingDays, suppliersDays, debtorsDays };
+}
+
+const K1_FIELDS = [
+  { k: "totalMembers", l: "Total Family Members / कुल पारिवारिक सदस्य", type: "number", prefix: "#" }, { k: "earningMembers", l: "Earning Members / कमाने वाले सदस्य", type: "number", prefix: "#" },
+  { k: "existingHhLoan", l: "Any Existing Household Loan / कोई मौजूदा घरेलू ऋण", type: "select", opts: ["No", "Yes"] }, { k: "hhLoanDetail", l: "If Yes – Type & Amount / यदि हां – प्रकार व राशि", type: "text" },
+  { k: "houseType", l: "Type of House / घर का प्रकार", type: "select", opts: ["Pucca", "Semi-Pucca", "Kutcha"] }, { k: "bplApl", l: "BPL / APL Category / बीपीएल / एपीएल श्रेणी", type: "select", opts: ["APL", "BPL"] },
+];
+const K2_INCOME_FIELDS = [
+  { k: "wagesSalary", l: "Wages & Salary (all earning members) / मजदूरी व वेतन (सभी कमाने वाले सदस्य)" }, { k: "farmingIncome", l: "Farming Income / कृषि आय" }, { k: "livestockIncome", l: "Livestock Income / पशुधन आय" },
+  { k: "rentalIncome", l: "Rental Income / किराया आय" }, { k: "govtTransfers", l: "Govt Transfers / DBT / Pension / सरकारी हस्तांतरण / डीबीटी / पेंशन" }, { k: "remittances", l: "Remittances from Family Members / परिवार के सदस्यों से प्रेषण" },
+  { k: "otherIncome1", l: "Other Income 1 / अन्य आय 1" }, { k: "otherIncome2", l: "Other Income 2 / अन्य आय 2" },
+];
+const K2_EXPENDITURE_FIELDS = [
+  { k: "housing", l: "Housing & Utilities (rent, water, electricity) / आवास व उपयोगिताएं (किराया, पानी, बिजली)" }, { k: "food", l: "Food & Essential Groceries / भोजन व आवश्यक किराना" },
+  { k: "transport", l: "Transport & Communication / परिवहन व संचार" }, { k: "education", l: "Education (fees, books, uniform) / शिक्षा (फीस, किताबें, वर्दी)" },
+  { k: "medical", l: "Medical & Health Expenses / चिकित्सा व स्वास्थ्य व्यय" }, { k: "social", l: "Social / Religious / Festival Expenses / सामाजिक / धार्मिक / त्योहार व्यय" }, { k: "otherExpenses", l: "Other Expenses / अन्य व्यय" },
+];
+
+function NumRow({ f, obj, setObj }) {
+  return (
+    <label className="flex items-center justify-between gap-3 py-1.5 border-b border-stone-200 last:border-0">
+      <span className="text-sm text-stone-800 flex-1">{f.l}</span>
+      <input
+        type="number"
+        value={obj[f.k]}
+        onChange={(e) => setObj({ ...obj, [f.k]: e.target.value })}
+        className="w-28 px-2 py-1 border border-stone-400 rounded-md bg-white outline-none focus:ring-2 focus:ring-amber-600 font-mono text-sm text-right"
+        placeholder="0"
+      />
+    </label>
+  );
+}
+function NumList({ fields, obj, setObj, extraRow, extraRows }) {
+  const rows = extraRows || (extraRow ? [extraRow] : []);
+  return (
+    <div className="bg-white rounded-lg border border-stone-300 px-3">
+      {fields.map((f) => <NumRow key={f.k} f={f} obj={obj} setObj={setObj} />)}
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center justify-between gap-3 py-1.5 bg-red-50 -mx-3 px-3">
+          <span className="text-sm text-stone-800 flex-1">{r.label}</span>
+          <span className="text-sm font-mono font-semibold text-red-700">{r.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------- guide chatbot (fully offline — no API calls) ----------------
+const SUGGESTED_QUESTIONS = {
+  0: ["Why do I need Aadhaar and PAN?", "How do I try demo data without losing my work?", "How do I start a new member's application?"],
+  1: ["What's the difference between Working Capital and Term Loan?", "How is margin money decided?", "Where do I see data consistency checks?"],
+  2: ["Why doesn't my balance sheet tally?", "What counts as family labour?", "Should I fill Daily Sale or Monthly Sale?"],
+  3: ["Why do the projection numbers change with growth %?", "What growth rate is realistic?", "Why is eligibility based on projections, not last year?"],
+  4: ["What should I include in household expenses?", "What is BPL/APL category?", "Why does business profit count as household income?"],
+  5: ["What does DSCR mean?", "What does FOIR mean?", "How is the maximum eligible loan calculated?", "Why is eligibility based on projections, not last year?"],
+  6: ["What does 'Recommend with Conditions' mean?", "How can I download financial statements for the bank?", "Are there any issues with my data?"],
+};
+
+// Knowledge base: each entry is checked in order; first keyword match wins.
+const CHAT_KB = [
+  { k: ["aadhaar", "pan card", "kyc", "why do i need"], a: "Aadhaar, PAN, and the other KYC documents confirm the applicant's identity and are required by the bank before it can sanction any loan. If a document isn't ready yet, mark it 'Pending' in the Documents Checklist (Step 1) — you can still continue filling the rest of the form. / आधार, पैन और अन्य केवाईसी दस्तावेज़ आवेदक की पहचान की पुष्टि करते हैं और ऋण स्वीकृति से पहले बैंक के लिए आवश्यक हैं। यदि कोई दस्तावेज़ तैयार नहीं है, तो दस्तावेज़ सूची (चरण 1) में उसे 'लंबित' चिह्नित करें — आप बाकी फॉर्म भरना जारी रख सकते हैं।" },
+  { k: ["red", "auto", "why is some text"], a: "Any field or value shown in red is calculated automatically from other entries — you don't need to type those yourself. For example, Avg Monthly Sale turns red once you enter Daily Sale, because it's computed from it. / लाल रंग में दिखाया गया कोई भी फ़ील्ड या मूल्य अन्य प्रविष्टियों से स्वतः गणना होता है — आपको इसे स्वयं भरने की आवश्यकता नहीं। उदाहरण के लिए, दैनिक बिक्री भरते ही औसत मासिक बिक्री लाल हो जाती है क्योंकि वह उससे गणना होती है।" },
+  { k: ["working capital", "term loan", "wc vs", "difference between"], a: "Working Capital covers day-to-day running costs (stock, raw material) that get recovered as you sell — it's short-term and revolving. A Term Loan funds a one-time purchase like machinery or a shop asset, repaid over a fixed period. Fill F2 for Working Capital details and F3 for Term Loan details. / कार्यशील पूंजी दैनिक खर्चों (स्टॉक, कच्चा माल) को कवर करती है जो बिक्री से वसूल होते हैं — यह अल्पकालिक व घूर्णनशील है। टर्म लोन मशीनरी जैसी एकबारगी खरीद के लिए होता है, निश्चित अवधि में चुकाया जाता है। कार्यशील पूंजी के लिए F2 और टर्म लोन के लिए F3 भरें।" },
+  { k: ["emi on working capital", "why no emi", "emi only on term"], a: "EMI is calculated only on the Term Loan, because Working Capital is a revolving facility (like an overdraft) with no fixed monthly installment — it's assessed separately using the Tandon Committee and Turnover methods in Step 3, not DSCR/FOIR. / ईएमआई केवल टर्म लोन पर गणना होती है; कार्यशील पूंजी की अलग से टंडन/टर्नओवर पद्धति से जांच होती है।" },
+  { k: ["moratorium", "grace period", "repayment period include"], a: "Repayment Period (F3) is the EMI-paying period only — it does NOT include the Moratorium. Moratorium is a separate payment-free period before the first EMI. Total Loan Period = Moratorium + Repayment Period, shown automatically in F3. Interest still builds up during the moratorium and gets added to the loan before EMI is calculated. / पुनर्भुगतान अवधि में अधिस्थगन शामिल नहीं है — यह अलग है। कुल ऋण अवधि = अधिस्थगन + पुनर्भुगतान अवधि।" },
+  { k: ["margin money", "margin", "10%"], a: "Margin Money (usually min. 10%) is the applicant's own contribution. The two loans work in opposite order: for Working Capital (F2), enter the Limit Required first — Cost of Material and Margin are derived automatically so Cost − Margin = Limit. For Term Loan (F3), enter the Quoted Price first — Margin and Loan Amount are derived so Loan = Price − Margin. Total Project Cost, Total Loan Requested, and overall Margin are then summarized after F3. / कार्यशील पूंजी में पहले सीमा भरें (लागत स्वतः बनती है); टर्म लोन में पहले लागत भरें (ऋण राशि स्वतः बनती है)।"},
+  { k: ["material cost", "loan amount same", "quoted price"], a: "The Loan Amount should never equal the full cost of material or the asset being purchased — margin money has to come from the applicant. If you see a warning about this in Checks, it means the requested loan looks too close to the full cost. / ऋण राशि कभी भी सामग्री या परिसंपत्ति की पूरी लागत के बराबर नहीं होनी चाहिए — मार्जिन मनी आवेदक से आनी चाहिए। यदि Checks में इसकी चेतावनी दिखे, तो अनुरोधित ऋण पूरी लागत के बहुत करीब है।" },
+  { k: ["balance sheet", "tally", "owner's capital", "owners capital"], a: "Owner's Capital = Total Assets − Total Liabilities other than capital. Because of this formula, the balance sheet always tallies by construction — Owner's Capital is the balancing figure. If it comes out negative, that's a real warning sign (liabilities exceed assets), which shows up in Checks. / स्वामी की पूंजी = कुल परिसंपत्ति − पूंजी के अलावा कुल देनदारियां। इस सूत्र के कारण तुलन पत्र हमेशा मेल खाता है — स्वामी की पूंजी संतुलन आंकड़ा है। यदि यह ऋणात्मक आए, तो यह वास्तविक चेतावनी है (देनदारियां परिसंपत्तियों से अधिक), जो Checks में दिखती है।" },
+  { k: ["family labour", "family labor"], a: "Family Labour is the imputed value of unpaid work done by family members in the business — even though no wage is actually paid, it's still a real cost of running the business and should be estimated and included. / पारिवारिक श्रम, व्यवसाय में परिवार के सदस्यों द्वारा बिना वेतन किए गए कार्य का अनुमानित मूल्य है — भले ही कोई वेतन न दिया जाए, यह व्यवसाय चलाने की वास्तविक लागत है और इसे शामिल किया जाना चाहिए।" },
+  { k: ["opening stock", "closing stock", "cogs", "cost of goods sold"], a: "Cost of Goods Sold (COGS) = Opening Stock + Purchases − Closing Stock. Opening Stock is what you had at the start of the year (enter it in Step 3); Closing Stock is now auto-calculated from the Stock Holding Period set in Step 2 (F2), so you don't enter it manually. This gives a more accurate Gross Profit than just Sales − Purchases. / बेची गई वस्तुओं की लागत (COGS) = प्रारंभिक स्टॉक + खरीद − अंतिम स्टॉक। अंतिम स्टॉक अब स्टॉक धारण अवधि से स्वतः गणना होता है।" },
+  { k: ["holding period", "stock holding", "debtors period", "suppliers credit period", "working capital cycle", "business type", "raw material", "90 days"], a: "Just enter one number in F2 (Step 2): Total Working Capital Cycle (default 90 days). The net formula is Raw Material + Stock + Debtors − Suppliers' Credit = your total. How that splits depends on the Type of Enterprise you chose in Step 2 — Trading has no Raw Material stage (buys and resells as-is); Manufacturing holds both Raw Material and Finished Goods; Services holds little finished-goods stock but some Raw Material/consumables. Debtors is always the residual, so the total is always exact. / F2 में केवल एक अंक भरें: कुल कार्यशील पूंजी चक्र (डिफ़ॉल्ट 90 दिन)। विभाजन उद्यम के प्रकार पर निर्भर है — ट्रेडिंग में कच्चा माल नहीं होता; मैन्युफैक्चरिंग व सेवा में कच्चा माल भी शामिल है।" },
+  { k: ["interest on loan", "interest paid", "interest expense", "interest charged"], a: "Interest paid on SHG, Bank, Informal, and any Other Bank Loan/OD is a required MANUAL entry in the P&L (Step 3, H2) — it's not auto-calculated, because the real interest depends on the balance changing through the year (as EMIs are paid), not just the year-end outstanding figure. A rough 'Outstanding × Rate' reference is shown below each field, but please enter the actual amount from the passbook. If a loan is outstanding but this is left blank, Health Check will flag it. / एसएचजी, बैंक, अनौपचारिक व अन्य बैंक ऋण/ओडी पर ब्याज P&L में एक आवश्यक मैनुअल प्रविष्टि है — स्वतः गणना नहीं होती। खाली छोड़ने पर Health Check चेतावनी देगा।" },
+  { k: ["daily sale", "monthly sale"], a: "Fill either one — whichever is easier for you. If you enter Daily Sale, Avg Monthly Sale is calculated automatically (shown in red). If Daily Sale is left blank, a direct Avg Monthly Sale field appears for you to fill instead. / जो भी आपके लिए आसान हो वह भरें। दैनिक बिक्री भरने पर औसत मासिक बिक्री स्वतः गणना होती है (लाल रंग में)। दैनिक बिक्री खाली छोड़ने पर सीधे औसत मासिक बिक्री भरने का विकल्प आता है।" },
+  { k: ["growth", "projection", "growth rate"], a: "The growth % you enter for Year 2 and Year 3 projects how much Sales and Operating Expenditure might increase. A realistic rate is usually 10-20% for a stable small business — very high rates (40%+) make the projection unreliable, so keep it conservative unless there's a clear reason (like a big new loan-funded expansion) to expect faster growth. / वर्ष 2 व 3 के लिए भरी गई वृद्धि % यह दर्शाती है कि बिक्री व परिचालन व्यय कितना बढ़ सकता है। एक स्थिर छोटे व्यवसाय के लिए 10-20% यथार्थवादी है — बहुत अधिक दर (40%+) अनुमान को अविश्वसनीय बनाती है, इसलिए स्पष्ट कारण न हो तो सतर्क रहें।" },
+  { k: ["household expense", "hh expense"], a: "Include housing/utilities, food & groceries, transport, education, medical, and social/festival expenses. Don't include business expenses here — those belong in the Financials step. / आवास/उपयोगिताएं, भोजन व किराना, परिवहन, शिक्षा, चिकित्सा व सामाजिक/त्योहार व्यय शामिल करें। यहां व्यावसायिक खर्च शामिल न करें — वे वित्तीय चरण में आते हैं।" },
+  { k: ["bpl", "apl"], a: "BPL (Below Poverty Line) and APL (Above Poverty Line) are government income categories used to classify households for various welfare schemes — select whichever applies to this household. / बीपीएल (गरीबी रेखा से नीचे) और एपीएल (गरीबी रेखा से ऊपर) सरकारी आय श्रेणियां हैं जो विभिन्न कल्याण योजनाओं के लिए परिवारों को वर्गीकृत करती हैं — जो भी इस परिवार पर लागू हो वह चुनें।" },
+  { k: ["business profit", "profit count", "household income"], a: "The business's Year 2 (Projected) Net Profit — not last year's actual — is added into Household Income (as a red, auto-calculated row), because the loan gets repaid out of expected future performance, not the past. It directly affects how much EMI the family can actually afford. / व्यवसाय का वर्ष 2 (अनुमानित) शुद्ध लाभ — पिछले वर्ष का वास्तविक नहीं — पारिवारिक आय में जोड़ा जाता है, क्योंकि ऋण भविष्य के प्रदर्शन से चुकाया जाता है।" },
+  { k: ["why projections", "why not last year", "estimate basis", "why year 2", "based on last year"], a: "Eligibility (DSCR, FOIR, Safe EMI Capacity, Maximum Eligible Loan, and the Working Capital Turnover Method) is calculated using Year 2 (Projected) figures from Step 4, not last year's actual — because a loan is repaid out of expected future performance during the loan period, especially when it funds business growth. Last year's actual figures are still shown separately in the Trading & P&L and Balance Sheet for a true historical record. / पात्रता की गणना वर्ष 2 (अनुमानित) आंकड़ों पर आधारित है, पिछले वर्ष के वास्तविक आंकड़ों पर नहीं — क्योंकि ऋण भविष्य के प्रदर्शन से चुकाया जाता है।" },
+  { k: ["dscr"], a: "DSCR (Debt Service Coverage Ratio) shows how many times over the household's available surplus can cover its total EMI obligations. A DSCR up to 1.5 is the recommended threshold — that's what the app uses to decide 'Recommend'; between 1.0 and 1.5 is 'Recommend with Conditions'; below 1.0 is Not Recommended. / डीएससीआर (ऋण सेवा कवरेज अनुपात) — 1.5 तक की सिफारिश की जाती है; यही ऐप की सिफारिश का आधार है।" },
+  { k: ["foir"], a: "FOIR (Fixed Obligation to Income Ratio) is the percentage of monthly income already committed to EMIs. Banks typically prefer this to stay under 50% — above that, the household is over-leveraged. / एफओआईआर (निश्चित दायित्व-आय अनुपात) मासिक आय का वह प्रतिशत है जो पहले से ईएमआई में लगा है। बैंक आमतौर पर इसे 50% से कम रखना पसंद करते हैं — इससे अधिक होने पर परिवार पर अधिक कर्ज़ है।" },
+  { k: ["maximum eligible loan", "max eligible", "how is the maximum"], a: "Maximum Eligible Loan works backward from Safe EMI Capacity (50% of the surplus left after existing EMIs) — it's the largest loan that capacity could repay at the chosen interest rate and tenure, using the standard EMI formula. / अधिकतम पात्र ऋण, सुरक्षित ईएमआई क्षमता (मौजूदा ईएमआई के बाद बचे अधिशेष का 50%) से पीछे की ओर गणना होती है — यह वह सबसे बड़ा ऋण है जिसे चुनी गई ब्याज दर व अवधि पर मानक ईएमआई सूत्र से चुकाया जा सकता है।" },
+  { k: ["tandon"], a: "The Tandon Committee method estimates working capital eligibility from the Balance Sheet: Method I takes 75% of the Working Capital Gap (Current Assets − Current Liabilities excluding bank borrowings); Method II takes 75% of Current Assets minus those liabilities. Both require the applicant to fund at least 25% from long-term sources. / टंडन समिति पद्धति तुलन पत्र से कार्यशील पूंजी पात्रता का अनुमान लगाती है: विधि I कार्यशील पूंजी अंतर का 75% लेती है; विधि II चालू परिसंपत्तियों के 75% में से उन देनदारियों को घटाती है। दोनों में कम से कम 25% दीर्घकालिक स्रोतों से आवश्यक है।" },
+  { k: ["turnover method", "nayak"], a: "The Turnover Method (Nayak Committee) is simpler and used for smaller loans: Working Capital need = 25% of projected annual turnover, with the borrower contributing a 5% margin and the bank financing 20% of turnover. / टर्नओवर पद्धति (नायक समिति) सरल है और छोटे ऋणों के लिए उपयोग होती है: कार्यशील पूंजी आवश्यकता = अनुमानित वार्षिक टर्नओवर का 25%, उधारकर्ता 5% मार्जिन देता है व बैंक टर्नओवर का 20% वित्तपोषित करता है।" },
+  { k: ["recommend with conditions", "not recommended", "recommendation mean"], a: "'Recommend' means the loan fits comfortably within repayment capacity. 'Recommend with Conditions' means it's close to the limit — a bank might ask for a longer tenure or more margin. 'Not Recommended' means the requested amount clearly exceeds what the household/business can safely repay. / 'Recommend' का अर्थ है ऋण पुनर्भुगतान क्षमता में आराम से फिट बैठता है। 'Recommend with Conditions' का अर्थ है यह सीमा के करीब है। 'Not Recommended' का अर्थ है अनुरोधित राशि सुरक्षित पुनर्भुगतान क्षमता से स्पष्ट रूप से अधिक है।" },
+  { k: ["improve", "chances of approval", "increase eligibility"], a: "To improve eligibility: increase own contribution/margin money, reduce the loan amount toward the Maximum Eligible Loan figure, extend the tenure to lower the EMI, or reduce household/business expenses to raise surplus. / पात्रता सुधारने के लिए: स्वयं का योगदान/मार्जिन मनी बढ़ाएं, ऋण राशि अधिकतम पात्र ऋण के करीब घटाएं, ईएमआई घटाने के लिए अवधि बढ़ाएं, या अधिशेष बढ़ाने के लिए खर्च घटाएं।" },
+  { k: ["share", "pdf", "print"], a: "On the Report step: 'Share' sends a text summary via your phone's share sheet (or copies it if that's unavailable), 'Share PDF' generates and shares an actual PDF file, and 'Print Report' uses your browser's print/Save-as-PDF option. 'Save Submission' keeps a summary on this device only. / रिपोर्ट चरण में: 'Share' फोन के शेयर शीट से टेक्स्ट सारांश भेजता है, 'Share PDF' एक वास्तविक पीडीएफ फ़ाइल बनाकर साझा करता है, 'Print Report' ब्राउज़र के प्रिंट/Save-as-PDF विकल्प का उपयोग करता है। 'Save Submission' केवल इस डिवाइस पर सारांश रखता है।" },
+  { k: ["mic", "voice", "speak"], a: "Tap the mic icon next to the chat input to speak your question instead of typing — it uses your browser's built-in voice recognition. If your device doesn't support it, you'll see a message and can just type instead. / टाइप करने के बजाय बोलने के लिए चैट इनपुट के पास माइक आइकन दबाएं — यह ब्राउज़र की अंतर्निहित आवाज़ पहचान का उपयोग करता है। यदि आपका डिवाइस समर्थन नहीं करता, तो संदेश दिखेगा और आप टाइप कर सकते हैं।" },
+  { k: ["stuck", "next button", "won't move", "not going"], a: "The Next button always works now — it never gets permanently blocked. If required fields are empty, you'll see a small reminder above the button, but you can still continue and fill them later. / Next बटन अब हमेशा काम करता है — यह कभी स्थायी रूप से नहीं रुकता। यदि आवश्यक फ़ील्ड खाली हैं, तो बटन के ऊपर एक छोटा अनुस्मारक दिखेगा, लेकिन आप आगे बढ़कर बाद में भर सकते हैं।" },
+  { k: ["document", "checklist"], a: "The Documents Checklist (Step 1, Section C) lists KYC and supporting papers needed for the loan file. Mark each as Collected, Pending, or Not Applicable — pending mandatory documents show up under Checks. / दस्तावेज़ सूची (चरण 1, खंड C) में ऋण फ़ाइल के लिए आवश्यक केवाईसी व सहायक कागज़ात सूचीबद्ध हैं। प्रत्येक को Collected, Pending या Not Applicable चिह्नित करें — लंबित अनिवार्य दस्तावेज़ Checks में दिखते हैं।" },
+  { k: ["sample data", "dummy data", "test data", "study", "demo data"], a: "Two options on Step 1: 'Load Sample Data' fills the whole form with a realistic example so you can see how everything works end-to-end — but it overwrites whatever you've already typed. 'Download Demo Data' instead saves the same example as a file you can study or import later, WITHOUT touching your current work. / 'Load Sample Data' फॉर्म भरता है (मौजूदा कार्य बदल देता है); 'Download Demo Data' बिना छेड़े अध्ययन हेतु फ़ाइल सहेजता है।" },
+  { k: ["new member", "another member", "different member", "next member", "start over", "clear data"], a: "Before starting a different member's application, tap 'Delete All Data' on Step 1 (with the confirmation prompt) — this clears everything so the new member's entries don't mix with the previous one's. If you want to keep a copy of the previous member's data first, use 'Export Data' before clearing. / नए सदस्य का आवेदन शुरू करने से पहले 'Delete All Data' दबाएं; पिछला डेटा सहेजना हो तो पहले 'Export Data' करें।" },
+  { k: ["data consistency", "where check", "where find issues", "manufacturing no machinery", "zero interest", "no depreciation", "business age"], a: "All of these appear in one place: tap the clipboard icon (or 'Health Check' button on Step 1) in the header. It checks things like: a Manufacturing business with zero machinery, business age not matching stated experience, rent booked despite owned premises, employees with zero wages, loan outstanding with zero interest expense, fixed assets with zero depreciation, repayment period longer than an asset's life, and household loan contradictions. Each issue shown there comes with a plain-language fix. / ये सभी हेडर में क्लिपबोर्ड आइकन (Health Check) में एक ही जगह दिखते हैं, प्रत्येक के साथ समाधान भी।" },
+  { k: ["financial statement", "bank format", "submit to bank", "trading account", "download statement", "prescribed format"], a: "Tap the document icon (📄 'Financial Statements for Bank') in the header — it's a separate menu from the Report step. It builds a bank-ready document from whatever you've filled in so far: last year's Trading & P&L Account, Balance Sheet, Working Capital Assessment (Tandon/Turnover methods), a 3-year projection, the loan summary, and the recommendation — then lets you download it as a PDF, ready to submit. / हेडर में दस्तावेज़ आइकन (Financial Statements for Bank) दबाएं — यह बैंक हेतु तैयार पीडीएफ डाउनलोड करता है।" },
+  { k: ["bpm", "submission", "save submission"], a: "'Save Submission' on the Report step saves a summary of this application on this device, viewable later under the Submissions icon (👥) in the header. It does not send data anywhere else automatically — use 'Share' or 'Share PDF' to actually send it to someone. / रिपोर्ट चरण पर 'Save Submission' इस आवेदन का सारांश इस डिवाइस पर सहेजता है, जिसे बाद में हेडर के Submissions आइकन (👥) में देखा जा सकता है। यह डेटा कहीं और स्वतः नहीं भेजता — किसी को भेजने के लिए 'Share' या 'Share PDF' का उपयोग करें।" },
+  { k: ["api", "internet", "offline"], a: "This assistant works fully offline — it answers from a built-in knowledge base, with no internet connection or API key needed. / यह सहायक पूरी तरह ऑफ़लाइन काम करता है — यह अंतर्निहित ज्ञान आधार से उत्तर देता है, इंटरनेट या एपीआई कुंजी की आवश्यकता नहीं।" },
+];
+
+function findLocalAnswer(question, issues) {
+  const q = question.toLowerCase();
+
+  // Questions about data problems/discrepancies pull live from the Checks engine.
+  if (/(difference|discrepanc|mismatch|wrong|error|issue|problem|check my data|any issues|data correct|consistent)/.test(q)) {
+    if (!issues || issues.length === 0) {
+      return "I checked your data — no issues found right now. Figures are consistent and mandatory fields look complete. (You can always open the clipboard ✓ icon in the header for the full Checks list.)";
+    }
+    const top = issues.slice(0, 5);
+    const lines = top.map((iss, i) => `${i + 1}. ${iss.title} — ${iss.fix}`);
+    const more = issues.length > 5 ? `\n…and ${issues.length - 5} more. See the clipboard ✓ icon in the header for the full list.` : "";
+    return `I found ${issues.length} thing${issues.length > 1 ? "s" : ""} worth checking:\n\n${lines.join("\n")}${more}`;
+  }
+
+  for (const entry of CHAT_KB) {
+    if (entry.k.some((kw) => q.includes(kw))) return entry.a;
+  }
+
+  return "I don't have a ready answer for that in offline mode — try asking about margin money, DSCR/FOIR, the balance sheet, working capital methods, sharing/printing, or tap 'Are there any issues with my data?' to check your figures. You can also browse the clipboard ✓ (Checks) or the field help icons (?) around the form.";
+}
+
+function ChatWidget({ open, onClose, contextSummary, step, issues }) {
+  const [messages, setMessages] = useState([
+    { role: "assistant", text: "Namaste! I can help you understand this form and check your data — fully offline, no internet needed. Ask me anything, by typing or tapping the mic to speak." },
+  ]);
+  const [input, setInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState("");
+  const recognitionRef = useRef(null);
+
+  function toggleMic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setError("Voice input isn't supported on this browser — please type your question instead.");
+      return;
+    }
+    if (listening) {
+      recognitionRef.current && recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      setInput((prev) => (prev ? prev + " " : "") + transcript);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setError("");
+    setListening(true);
+    rec.start();
+  }
+
+  function send(text) {
+    const q = (text || input).trim();
+    if (!q) return;
+    const answer = findLocalAnswer(q, issues);
+    setMessages((cur) => [...cur, { role: "user", text: q }, { role: "assistant", text: answer }]);
+    setInput("");
+  }
+
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 no-print flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black bg-opacity-30" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-stone-100 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ height: "80vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <MessageCircle size={18} className="text-amber-400" />
+            <span className="serif font-bold text-sm">Ask the Credit Advisor</span>
+          </div>
+          <button onClick={onClose}><X size={18} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+          {messages.map((m, i) => (
+            <div key={i} className={`max-w-xs rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${m.role === "user" ? "bg-emerald-900 text-stone-50 ml-auto" : "bg-white border border-stone-300 text-emerald-900"}`}>
+              {m.text}
+            </div>
+          ))}
+          {error && <Banner tone="danger">{error}</Banner>}
+        </div>
+        <div className="px-3 pb-2 flex gap-2 flex-wrap">
+          {(SUGGESTED_QUESTIONS[step] || []).map((q) => (
+            <button key={q} onClick={() => send(q)} className="text-xs px-2 py-1 rounded-full border border-stone-400 text-stone-600 bg-white hover:bg-stone-200">
+              {q}
+            </button>
+          ))}
+        </div>
+        <div className="border-t border-stone-300 p-2 flex gap-2 bg-white">
+          <button
+            onClick={toggleMic}
+            className={`px-3 py-2 rounded-md ${listening ? "bg-red-600 text-white animate-pulse" : "bg-stone-200 text-emerald-900"}`}
+            aria-label={listening ? "Stop listening" : "Speak your question"}
+          >
+            {listening ? <MicOff size={16} /> : <Mic size={16} />}
+          </button>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && send()}
+            placeholder={listening ? "Listening…" : "Ask a question or tap the mic…"}
+            className="flex-1 px-3 py-2 rounded-md border border-stone-400 outline-none text-sm"
+          />
+          <button onClick={() => send()} className="px-3 py-2 rounded-md bg-amber-600 text-white">
+            <Send size={16} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- diagnostics / discrepancy panel ----------------
+function DiagnosticsPanel({ open, onClose, issues }) {
+  if (!open) return null;
+  const dangerCount = issues.filter((i) => i.tone === "danger").length;
+  const warnCount = issues.filter((i) => i.tone === "warn").length;
+  const overall = dangerCount > 0 ? { tone: "danger", label: "Needs Attention / ध्यान देने की आवश्यकता" } : warnCount > 0 ? { tone: "warn", label: "Minor Issues / मामूली समस्याएं" } : { tone: "ok", label: "Good / ठीक है" };
+  return (
+    <div className="fixed inset-0 z-40 no-print flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black bg-opacity-30" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-stone-100 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ClipboardList size={18} className="text-amber-400" />
+            <span className="serif font-bold text-sm">Health Check / स्वास्थ्य जांच</span>
+          </div>
+          <button onClick={onClose}><X size={18} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <p className="text-xs text-stone-600 mb-3">
+            Scans every step for mismatches — figures that don't match across pages (e.g. Section E vs Balance Sheet), missing mandatory fields/documents, and real-world sanity checks (e.g. a loan with no interest expense, assets with no depreciation, business age vs experience). / यह हर चरण में असंगतियों की जांच करता है।
+          </p>
+          <div className="mb-3">
+            <Banner tone={overall.tone}>
+              Overall: {overall.label} — {issues.length} item{issues.length === 1 ? "" : "s"} found ({dangerCount} serious, {warnCount} minor).
+            </Banner>
+          </div>
+          {issues.length === 0 ? (
+            <Banner tone="ok">No issues found — figures are consistent and mandatory fields are complete. / कोई समस्या नहीं मिली।</Banner>
+          ) : (
+            issues.map((iss, i) => (
+              <div key={i} className="bg-white border border-stone-300 rounded-lg p-3 mb-3">
+                <Banner tone={iss.tone}>{iss.title}</Banner>
+                <p className="text-xs text-stone-600 mb-1">{iss.detail}</p>
+                <p className="text-xs text-green-800"><span className="font-semibold">Fix: </span>{iss.fix}</p>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- discrepancy pop-up (shown when pressing Next with serious issues) ----------------
+function IssueAlertPopup({ issues, onFix, onContinue }) {
+  if (!issues || issues.length === 0) return null;
+  return (
+    <div className="fixed inset-0 z-50 no-print flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black bg-opacity-50" />
+      <div className="relative w-full max-w-md bg-stone-100 rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "85vh" }}>
+        <div className="bg-red-800 text-stone-50 px-4 py-3 flex items-center gap-2">
+          <AlertTriangle size={18} className="text-amber-300" />
+          <span className="serif font-bold text-sm">Please check before continuing / आगे बढ़ने से पहले जांचें</span>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <p className="text-xs text-stone-600 mb-3">
+            {issues.length} discrepanc{issues.length === 1 ? "y" : "ies"} found in the data entered so far. Each one is shown with how to fix it. / अब तक दर्ज डेटा में {issues.length} विसंगति मिली — समाधान साथ में दिया गया है।
+          </p>
+          {issues.map((iss, i) => (
+            <div key={i} className="bg-white border border-stone-300 rounded-lg p-3 mb-3">
+              <Banner tone={iss.tone}>{iss.title}</Banner>
+              <p className="text-xs text-stone-600 mb-1">{iss.detail}</p>
+              <p className="text-xs text-green-800"><span className="font-semibold">Fix / समाधान: </span>{iss.fix}</p>
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-3 p-3 border-t border-stone-300 bg-stone-100">
+          <button onClick={onContinue} className="px-4 py-2 rounded-md border border-stone-400 text-emerald-900 text-sm font-medium">Continue anyway / फिर भी आगे</button>
+          <button onClick={onFix} className="flex-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">Review &amp; Fix / सुधारें</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- BPM submissions panel
+function BPMPanel({ open, onClose, submissions, loading, error, onRefresh }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 no-print flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black bg-opacity-30" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-stone-100 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Users size={18} className="text-amber-400" />
+            <span className="serif font-bold text-sm">Submissions (saved on this device)</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button onClick={onRefresh} aria-label="Refresh"><RefreshCw size={16} className={loading ? "animate-spin" : ""} /></button>
+            <button onClick={onClose}><X size={18} /></button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <Banner tone="warn">This standalone version saves submissions only on this device/browser (no server). To send a submission to someone else, use "Share" or "Share PDF" on the Report step instead.</Banner>
+          {error && <Banner tone="danger">{error}</Banner>}
+          {!loading && submissions.length === 0 && !error && (
+            <Banner tone="ok">No submissions saved on this device yet. Use "Save Submission" on the Report step to add one.</Banner>
+          )}
+          {submissions.map((s) => (
+            <div key={s.id} className="bg-white border border-stone-300 rounded-lg p-3 mb-3 text-sm">
+              <div className="flex justify-between items-start mb-1">
+                <div>
+                  <p className="font-semibold text-emerald-900">{s.enterpriseName || "Enterprise"}</p>
+                  <p className="text-xs text-stone-600">{s.memberName} · {s.shgName}</p>
+                </div>
+                <span
+                  className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
+                    s.tone === "ok" ? "bg-green-100 text-green-800" : s.tone === "warn" ? "bg-amber-50 text-amber-800" : "bg-red-50 text-red-800"
+                  }`}
+                >
+                  {s.recommendation}
+                </span>
+              </div>
+              <Row label="Loan Requested" value={inr(s.loanReq)} />
+              <Row label="Max Eligible Loan" value={inr(s.maxEligibleLoan)} />
+              <Row label="DSCR / FOIR" value={`${s.dscr?.toFixed ? s.dscr.toFixed(2) : s.dscr} / ${pct(s.foir)}`} last />
+              <p className="text-xs text-stone-500 mt-1">Submitted {new Date(s.submittedAt).toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Financial Statements for Bank (separate menu, on-screen + PDF) ----------------
+function FinancialStatementsPanel({ open, onClose, identity, enterprise, loanF, proj, openingStock, govtSubsidy, credit, h2, h3, calc, onDownload, busy, status }) {
+  if (!open) return null;
+  const ledger = buildTradingPLLedger(calc, openingStock, govtSubsidy, h2);
+  const bsActual = buildBalanceSheetBreakup(calc, credit, h3);
+  const bsY2 = buildBalanceSheetBreakupY2(calc);
+  return (
+    <div className="fixed inset-0 z-40 fs-print-fix flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black bg-opacity-30 no-print" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-stone-100 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden fs-print-fix print-area" style={{ maxHeight: "85vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between no-print">
+          <div className="flex items-center gap-2">
+            <FileText size={18} className="text-amber-400" />
+            <span className="serif font-bold text-sm">Financial Statements for Bank</span>
+          </div>
+          <button onClick={onClose}><X size={18} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3 fs-print-fix">
+          <Banner tone="warn">Builds automatically from whatever data is currently filled in across all steps — fill in Steps 1-6 first for a complete statement.</Banner>
+
+          <SubHeading>1. Applicant & Enterprise</SubHeading>
+          <Card>
+            <Row label="SHG / Member" value={`${identity.shgName || "—"} / ${identity.memberName || "—"}`} />
+            <Row label="Enterprise" value={enterprise.enterpriseName || "—"} />
+            <Row label="Bank & Branch" value={`${identity.bankName || "—"}, ${identity.branchName || "—"}`} last />
+          </Card>
+
+          <SubHeading>2. Trading Account — Last Year (Actual)</SubHeading>
+          <LedgerAccount title="Trading Account" dr={ledger.trading.dr} cr={ledger.trading.cr} />
+
+          <SubHeading>Profit & Loss Account — Last Year (Actual)</SubHeading>
+          <LedgerAccount title="Profit & Loss Account" dr={ledger.pl.dr} cr={ledger.pl.cr} />
+          <p className="text-[11px] text-stone-500 -mt-2 mb-3">Gross Margin {pct(calc.grossMargin)} · Net Margin {pct(calc.netMargin)}</p>
+
+          <SubHeading>3. Balance Sheet — Last Year (Actual)</SubHeading>
+          <BalanceSheetBreakupTable title="Balance Sheet (Last Year Actual)" liabSections={bsActual.liabSections} assetSections={bsActual.assetSections} />
+
+          <SubHeading>Balance Sheet — Projected (Year 2, loan applied)</SubHeading>
+          <BalanceSheetBreakupTable
+            title="Balance Sheet (Year 2 Projected)"
+            liabSections={bsY2.liabSections}
+            assetSections={bsY2.assetSections}
+            note="Category totals only — Year 2 is a simplified one-year projection, not itemised like the Actual year above."
+          />
+          {calc.bsMismatchY2Flag && (
+            <Banner tone="warn">Balance Sheet Mismatch (Year 2): off by {inr(Math.abs(calc.bsMismatchY2))} — expected in a simplified projection; see Health Check for details.</Banner>
+          )}
+
+          <SubHeading>4. Working Capital Assessment</SubHeading>
+          <Card>
+            <Row label="Projected Turnover (Year 2)" value={inr(calc.projectedTurnover)} auto />
+            <Row label="WC Requirement (25%)" value={inr(calc.turnoverWcRequirement)} auto />
+            <Row label="Margin (5%)" value={inr(calc.turnoverMargin)} auto />
+            <Row label="Turnover Method — Bank Finance (20%)" value={inr(calc.turnoverBankFinance)} auto />
+            <Row label="Tandon Method II — MPBF" value={inr(calc.tandonMethod2Mpbf)} auto />
+            <Row label="Recommended Working Capital / CC" value={inr(calc.recommendedWc)} bold auto last />
+          </Card>
+
+          <SubHeading>5. 3-Year Projection</SubHeading>
+          <Card>
+            <Row label="Net Profit — Last Year (Actual)" value={inr(calc.netProfitY1)} auto />
+            <Row label="Net Profit — Year 2 (Projected)" value={inr(calc.netProfitY2)} auto />
+            <Row label="Net Profit — Year 3 (Projected)" value={inr(calc.netProfitY3)} auto last />
+          </Card>
+
+          <SubHeading>6. Loan Summary</SubHeading>
+          <Card>
+            <Row label="Total Loan Requested" value={inr(calc.totalLoanRequested)} auto />
+            <Row label="Recommended Term Loan" value={inr(calc.recommendedTermLoan)} bold auto />
+            <Row label="EMI on Recommended Term Loan" value={inr(pmt(calc.recommendedTermLoan, loanF.interestRate, loanF.tenureMonths))} auto last />
+          </Card>
+
+          <SubHeading>7. Bank Officer's Recommendation</SubHeading>
+          <Card>
+            <Row label="DSCR / FOIR" value={`${calc.dscr.toFixed(2)} / ${pct(calc.foir)}`} auto />
+            <Row label="Recommended Term Loan" value={inr(calc.recommendedTermLoan)} bold auto />
+            <Row label="Recommended Working Capital / CC" value={inr(calc.recommendedWc)} bold auto />
+            <Row label="Overall Recommendation" value={calc.recommendation} bold last />
+          </Card>
+
+          <div className="no-print grid grid-cols-2 gap-2 mt-2">
+            <button
+              onClick={onDownload}
+              disabled={busy}
+              className="flex items-center justify-center gap-2 px-3 py-3 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold disabled:opacity-40"
+            >
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />} Share / Download PDF
+            </button>
+            <button
+              onClick={() => window.print()}
+              className="flex items-center justify-center gap-2 px-3 py-3 rounded-md border border-emerald-900 text-emerald-900 text-sm font-semibold"
+            >
+              <Printer size={16} /> Print
+            </button>
+          </div>
+          {status === "shared" && <p className="text-xs text-green-800 mt-2 no-print">Shared successfully via your phone's share sheet.</p>}
+          {status === "downloaded" && <p className="text-xs text-stone-600 mt-2 no-print">PDF downloaded — share it from your Files/Downloads app.</p>}
+          {status === "pdf-unavailable" && <p className="text-xs text-red-700 mt-2 no-print">Couldn't load the PDF tool (needs an internet connection).</p>}
+          {status === "error" && <p className="text-xs text-red-700 mt-2 no-print">Something went wrong — please try again.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Common Loan Application Form (IBA-approved format, separate menu) ----------------
+function LoanApplicationPanel({ open, onClose, identity, enterprise, credit, wc, tl, loanF, k1, calc, onDownload, busy, status }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 fs-print-fix flex items-end justify-center sm:items-center">
+      <div className="absolute inset-0 bg-black bg-opacity-30 no-print" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md bg-stone-100 rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden fs-print-fix print-area" style={{ maxHeight: "85vh" }}>
+        <div className="bg-emerald-900 text-stone-50 px-4 py-3 flex items-center justify-between no-print">
+          <div className="flex items-center gap-2">
+            <Landmark size={18} className="text-amber-400" />
+            <span className="serif font-bold text-sm">Common Loan Application (for Bank)</span>
+          </div>
+          <button onClick={onClose}><X size={18} /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <Banner tone="warn">
+            Auto-filled from IBA's approved Common Loan Application Form for DAY-NRLM SHG members, using whatever's currently in the app. Fill Gender, Education, ID/Address Proof, SHG ID, PIN Code, Social Category, and Constitution in Steps 1-2 to complete those fields here too. The Financial Statements (P&L + Balance Sheet) are attached as extra pages in the same PDF. Sales Returns, Direct Expenses, and Income Tax aren't tracked by this app's P&L — leave those blank on the attached statements if applicable.
+          </Banner>
+
+          <SubHeading>A. SHG & Member ID</SubHeading>
+          <Card>
+            <Row label="SHG Name" value={identity.shgName || "—"} />
+            <Row label="Member Name" value={identity.memberName || "—"} />
+            <Row label="DAY NRLM Member ID" value={identity.memberId || "—"} last />
+          </Card>
+
+          <SubHeading>F. Loan Facility Applied For</SubHeading>
+          <Card>
+            <Row label="Cash Credit/OD" value={inr(calc.wcLoanAmount)} auto />
+            <Row label="Term Loan" value={inr(calc.tlAmount)} auto />
+            <Row label="Total Applied For" value={inr(calc.totalLoanRequested)} bold auto last />
+          </Card>
+
+          <SubHeading>G. Enterprise Performance</SubHeading>
+          <Card>
+            <Row label="Sales — Last Year / Projected" value={`${inr(calc.totalSales)} / ${inr(calc.salesY2)}`} auto />
+            <Row label="Net Profit — Last Year / Projected" value={`${inr(calc.netProfit)} / ${inr(calc.netProfitY2)}`} bold auto last />
+          </Card>
+
+          <SubHeading>Attached</SubHeading>
+          <Card>
+            <Row label="Financial Statements (P&L + Balance Sheet)" value="Included as extra pages" last />
+          </Card>
+
+          <div className="no-print grid grid-cols-3 gap-2 mt-2">
+            <button onClick={() => onDownload("share")} disabled={busy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md bg-emerald-900 text-stone-50 text-xs font-semibold disabled:opacity-40">
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />} Share
+            </button>
+            <button onClick={() => onDownload("download")} disabled={busy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md border border-emerald-900 text-emerald-900 text-xs font-semibold disabled:opacity-40">
+              <FileDown size={16} /> Download
+            </button>
+            <button onClick={() => onDownload("print")} disabled={busy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md border border-amber-600 text-amber-700 text-xs font-semibold disabled:opacity-40">
+              <Printer size={16} /> Print
+            </button>
+          </div>
+          {status === "shared" && <p className="text-xs text-green-800 mt-2 no-print">Shared successfully via your phone's share sheet.</p>}
+          {status === "downloaded" && <p className="text-xs text-stone-600 mt-2 no-print">PDF downloaded — share it from your Files/Downloads app.</p>}
+          {status === "print-opened" && <p className="text-xs text-stone-600 mt-2 no-print">Opened in a new tab — use your browser/PDF viewer's print button.</p>}
+          {status === "popup-blocked" && <p className="text-xs text-red-700 mt-2 no-print">Your browser blocked the new tab — allow pop-ups for this site and try Print again.</p>}
+          {status === "pdf-unavailable" && <p className="text-xs text-red-700 mt-2 no-print">Couldn't load the PDF tool (needs an internet connection).</p>}
+          {status === "error" && <p className="text-xs text-red-700 mt-2 no-print">Something went wrong — please try again.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [step]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [alertIssues, setAlertIssues] = useState([]);
+  const [bpmOpen, setBpmOpen] = useState(false);
+  const [fsOpen, setFsOpen] = useState(false);
+  const [clafOpen, setClafOpen] = useState(false);
+  const [submissions, setSubmissions] = useState([]);
+  const [submissionsLoading, setSubmissionsLoading] = useState(false);
+  const [submissionsError, setSubmissionsError] = useState("");
+  const [submitStatus, setSubmitStatus] = useState("");
+
+  const [identity, setIdentity] = useState(Object.fromEntries([...SHG_FIELDS, ...MEMBER_FIELDS].map((f) => [f.k, ""])));
+  const [documents, setDocuments] = useState(Object.fromEntries(DOCUMENTS.map((d) => [d.k, { status: "Pending", remarks: "" }])));
+
+  const [enterprise, setEnterprise] = useState(Object.fromEntries(ENTERPRISE_FIELDS.map((f) => [f.k, ""])));
+  const [credit, setCredit] = useState(Object.fromEntries(CREDIT_HISTORY_FIELDS.map((f) => [f.k, ""])));
+  const [loanF, setLoanF] = useState({
+    ...Object.fromEntries(F1_FIELDS.map((f) => [f.k, f.k === "tenureMonths" ? 36 : f.k === "interestRate" ? 12 : ""])),
+  });
+  const [wc, setWc] = useState({
+    ...Object.fromEntries(F2_FIELDS.map((f) => [f.k, ""])),
+    wcCycleDays: 90, totalWcRequired: "", wcLoanAmount: "", marginPercent: 10,
+  });
+  const [tl, setTl] = useState({ ...Object.fromEntries(F3_FIELDS.map((f) => [f.k, ""])), quotedPrice: "", tlAmount: "", marginPercent: 10 });
+
+  const [h1, setH1] = useState({
+    high: { months: 3, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+    low: { months: 3, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+    avg: { months: 6, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+  });
+  const [h2, setH2] = useState({ ...Object.fromEntries(H2_EXPENDITURE_FIELDS.map((f) => [f.k, ""])), interestShgOverride: "", interestBankOverride: "", interestInformalOverride: "", interestOtherBankOverride: "" });
+  const [govtSubsidy, setGovtSubsidy] = useState("");
+  const [openingStock, setOpeningStock] = useState("");
+  const [h3, setH3] = useState({
+    ...Object.fromEntries([...CL_FIELDS, ...LTL_FIELDS, ...CA_FIELDS, ...FA_FIELDS, ...OA_FIELDS].map((f) => [f.k, ""])),
+    clBankLoanSTRate: "",
+  });
+  const [drawings, setDrawings] = useState("");
+
+  const [proj, setProj] = useState({ growthSalesY2: 20, growthSalesY3: 15, growthOpexY2: 15, growthOpexY3: 12, growthEmployeesY2: 50, growthEmployeesY3: 0 });
+
+  const [k1, setK1] = useState(Object.fromEntries(K1_FIELDS.map((f) => [f.k, ""])));
+  const [hhInc, setHhInc] = useState(Object.fromEntries(K2_INCOME_FIELDS.map((f) => [f.k, ""])));
+  const [hhExp, setHhExp] = useState(Object.fromEntries(K2_EXPENDITURE_FIELDS.map((f) => [f.k, ""])));
+
+  const [emiL1, setEmiL1] = useState({ monthlyHHIncomeOverride: "", monthlyHHExpenditureOverride: "", existingEmiBankOverride: "" });
+  const [projectedTurnoverOverride, setProjectedTurnoverOverride] = useState("");
+
+  // ---------------- autofill: pre-populate fields once the source data is available, without overwriting user edits ----------------
+  useEffect(() => {
+    if (!enterprise.districtState && (identity.district || identity.state)) {
+      setEnterprise((e) => (e.districtState ? e : { ...e, districtState: [identity.district, identity.state].filter(Boolean).join(", ") }));
+    }
+  }, [identity.district, identity.state]);
+
+  // Term Loan: Quoted Price is the source. Term Loan Amount = Price × (1 − Margin%), recalculated live whenever
+  // Price or Margin % changes — so if a bank later raises the margin requirement, the loan amount updates automatically.
+  useEffect(() => {
+    if (tl.quotedPrice !== "") {
+      setTl((t) => ({ ...t, tlAmount: Math.round(num(t.quotedPrice) * (1 - num(t.marginPercent) / 100)) }));
+    }
+  }, [tl.quotedPrice, tl.marginPercent]);
+
+  // Working Capital: Limit Required is the source. Cost of Material = Limit ÷ (1 − Margin%), recalculated live
+  // whenever the Limit or Margin % changes, so Cost − Margin always ties back to the Limit exactly.
+  useEffect(() => {
+    if (wc.wcLoanAmount !== "") {
+      setWc((w) => ({ ...w, totalWcRequired: Math.round(num(w.wcLoanAmount) / (1 - num(w.marginPercent) / 100)) }));
+    }
+  }, [wc.wcLoanAmount, wc.marginPercent]);
+
+  // ---------------- calculations ----------------
+  const calc = useMemo(() => {
+    // H1 sales & purchases
+    const rows = ["high", "low", "avg"].map((key) => {
+      const r = h1[key];
+      const avgMonthlySale = r.dailySale !== "" ? num(r.dailySale) * 30 : num(r.avgMonthlySaleManual);
+      const salesForPeriod = avgMonthlySale * num(r.months);
+      const avgMonthlyPurchases = avgMonthlySale * (1 - num(r.margin) / 100);
+      const totalPurchases = avgMonthlyPurchases * num(r.months);
+      const totalOtherIncome = num(r.otherInc) * num(r.months);
+      return { key, months: num(r.months), avgMonthlySale, salesForPeriod, totalPurchases, totalOtherIncome };
+    });
+    const totalMonths = sum(...rows.map((r) => r.months));
+    const totalSales = sum(...rows.map((r) => r.salesForPeriod));
+    const totalPurchases = sum(...rows.map((r) => r.totalPurchases));
+    const totalOtherIncome = sum(...rows.map((r) => r.totalOtherIncome));
+    const avgMonthlySaleTotal = totalMonths ? totalSales / totalMonths : 0;
+    const blendedMargin = totalSales ? ((totalSales - totalPurchases) / totalSales) * 100 : 0;
+
+    // H2 income & expenditure
+    // Interest on loan outstanding auto-calculates (Outstanding × Rate) but can be overridden with the actual passbook figure.
+    const interestShgAuto = num(credit.shgLoanOutstanding) * (num(credit.shgInterestRate) / 100);
+    const interestBankAuto = num(credit.bankLoanOutstanding) * (num(credit.bankLoanInterestRate) / 100);
+    const interestInformalAuto = num(credit.informalLoan) * (num(credit.informalLoanInterestRate) / 100);
+    const interestOtherBankAuto = num(h3.clBankLoanST) * (num(h3.clBankLoanSTRate) / 100);
+    // Interest paid is now a required MANUAL figure (the actual outstanding balance changes through the year as
+    // EMIs are paid, so "Outstanding × Rate" is only a rough estimate) — the auto figures above are shown as a
+    // reference only. If left blank, it's treated as ₹0 and Health Check flags it (loan outstanding, no interest entered).
+    const interestShgFinal = num(h2.interestShgOverride);
+    const interestBankFinal = num(h2.interestBankOverride);
+    const interestInformalFinal = num(h2.interestInformalOverride);
+    const interestOtherBankFinal = num(h2.interestOtherBankOverride);
+    const expenditureSum = sum(...H2_EXPENDITURE_FIELDS.map((f) => h2[f.k])) + interestShgFinal + interestBankFinal + interestInformalFinal + interestOtherBankFinal;
+    const opexOnly = expenditureSum - interestShgFinal - interestBankFinal - interestInformalFinal - interestOtherBankFinal; // Operating Expenses, excluding interest (single source for CA-style breakout)
+    const totalExpenditure = totalPurchases + expenditureSum;
+    const totalIncome = totalSales + totalOtherIncome + num(govtSubsidy);
+
+    // Holding-period-based auto-calculation (standard operating-cycle method): value = (annual flow ÷ 365) × holding days.
+    // The single "Total Working Capital Cycle" (F2) is the NET operating cycle: Raw Material + Stock (Finished
+    // Goods) + Debtors − Suppliers' Credit (supplier credit finances part of the cycle, so it's subtracted, not
+    // added). How those days split depends on the Type of Enterprise (Step 2) — Trading has no Raw Material stage
+    // (buys and resells as-is), Manufacturing holds both Raw Material and Finished Goods, Services holds little
+    // finished-goods stock but some Raw Material/consumables. Debtors is always the residual so the net formula
+    // lands exactly on the total entered.
+    const wcCycleTotal = num(wc.wcCycleDays);
+    const { rawMaterialDays, stockHoldingDays, suppliersDays, debtorsDays } = holdingComposition(enterprise.enterpriseType, wcCycleTotal);
+
+    const dailyPurchases = totalPurchases / 365;
+    const dailySales = totalSales / 365;
+    const rawMaterialValueAuto = dailyPurchases * rawMaterialDays;
+    const stockValueAuto = dailyPurchases * stockHoldingDays;
+    const debtorsAuto = dailySales * debtorsDays;
+    const creditorsAuto = dailyPurchases * suppliersDays;
+
+    // Closing Stock (total inventory) is auto-calculated from the holding periods above — Raw Material + Finished
+    // Goods combined, matching standard accounting practice (total inventory on hand, not just finished goods).
+    // CRITICAL ACCOUNTING FIX: COGS = Opening Stock + Purchases − Closing Stock; Gross Profit = Sales − COGS;
+    // Net Profit is derived FROM Gross Profit (not from Total Purchases directly), so Closing Stock correctly
+    // reduces COGS (raising profit) and Opening Stock correctly adds to COGS (reducing profit). Previously Net
+    // Profit was computed as Total Income − Total Expenditure (Sales + Other Income + Subsidy − Purchases − Opex
+    // − Interest), which silently ignored Opening/Closing Stock entirely — that was a real bug, now corrected.
+    const closingStock = stockValueAuto + rawMaterialValueAuto;
+    const cogs = num(openingStock) + totalPurchases - closingStock;
+    const grossProfit = totalSales - cogs;
+    const grossMargin = totalSales ? (grossProfit / totalSales) * 100 : 0;
+    const netProfit = grossProfit + totalOtherIncome + num(govtSubsidy) - expenditureSum;
+    const netMargin = totalSales ? (netProfit / totalSales) * 100 : 0;
+    const avgMonthlyNetProfit = netProfit / 12;
+
+    // H3 balance sheet
+    const totalCL = sum(num(credit.shgLoanOutstanding), num(credit.informalLoan), creditorsAuto, ...CL_FIELDS.map((f) => h3[f.k]));
+    const totalLTL = sum(num(credit.bankLoanOutstanding), ...LTL_FIELDS.map((f) => h3[f.k]));
+    const totalCA = sum(num(credit.cumulativeShgSavings), num(credit.ownSbSavings), num(credit.fdRd), num(credit.otherSavings), stockValueAuto, rawMaterialValueAuto, debtorsAuto, ...CA_FIELDS.map((f) => h3[f.k]));
+    const totalFA = sum(...FA_FIELDS.map((f) => h3[f.k]));
+    const totalOA = sum(...OA_FIELDS.map((f) => h3[f.k]));
+    const totalAssets = totalCA + totalFA + totalOA;
+    // Owner's Capital = Total Assets − Total Liabilities other than capital (i.e. other than net worth)
+    const ownersCapital = totalAssets - totalCL - totalLTL;
+    const totalNetWorth = ownersCapital;
+    const totalLiabilities = totalCL + totalLTL + totalNetWorth;
+    const balances = Math.round(totalAssets) === Math.round(totalLiabilities); // true by construction — capital is the plug
+
+    // Projections (recomputed correctly — see note to user about the original template's disconnected formulas).
+    // Y2/Y3 Net Profit now properly flows through Opening/Closing Stock (COGS-based), the same accounting principle
+    // as the Last Year Actual P&L above — not just Sales − Purchases − Opex. Opening Stock for Year 2 rolls forward
+    // from Last Year's actual Closing Stock (single source, no duplicate figure); Closing Stock for Year 2/3 is an
+    // ESTIMATE using the same holding-period composition applied to that year's projected Purchases — labelled as
+    // such wherever shown, and reused as-is (not recalculated) for the Year 2 Balance Sheet below.
+    const opexY1 = totalExpenditure - totalPurchases; // operating expenditure excl. purchases
+    const salesY2 = totalSales * (1 + proj.growthSalesY2 / 100);
+    const salesY3 = salesY2 * (1 + proj.growthSalesY3 / 100);
+    const opexY2 = opexY1 * (1 + proj.growthOpexY2 / 100);
+    const opexY3 = opexY2 * (1 + proj.growthOpexY3 / 100);
+    const purchasesY2 = salesY2 * (1 - blendedMargin / 100);
+    const purchasesY3 = salesY3 * (1 - blendedMargin / 100);
+    const annualEmi = num(loanF.proposedEmi) * 12;
+
+    const dailyPurchasesY2 = purchasesY2 / 365;
+    const dailySalesY2 = salesY2 / 365;
+    const openingStockY2 = closingStock; // rolls forward from Last Year Actual — single source
+    const closingStockY2 = dailyPurchasesY2 * (stockHoldingDays + rawMaterialDays); // Estimated/Auto — Raw Material + Finished Goods combined
+    const cogsY2 = openingStockY2 + purchasesY2 - closingStockY2;
+    const grossProfitY2 = salesY2 - cogsY2;
+
+    const dailyPurchasesY3 = purchasesY3 / 365;
+    const openingStockY3 = closingStockY2; // rolls forward from Year 2 estimate
+    const closingStockY3 = dailyPurchasesY3 * (stockHoldingDays + rawMaterialDays); // Estimated/Auto — Raw Material + Finished Goods combined
+    const cogsY3 = openingStockY3 + purchasesY3 - closingStockY3;
+    const grossProfitY3 = salesY3 - cogsY3;
+
+    const netProfitY1 = netProfit;
+    const netProfitY2 = grossProfitY2 - opexY2;
+    const netProfitY3 = grossProfitY3 - opexY3;
+
+    // Working Capital Assessment — Tandon Committee method (Method I & II) + Turnover method (Nayak Committee)
+    // Bank Loan Outstanding (credit.bankLoanOutstanding) is a long-term liability (part of totalLTL), not a current
+    // liability — only clBankLoanST (short-term/OD) and the SHG loan belong in the current-liabilities exclusion.
+    const clBankBorrowings = num(h3.clBankLoanST) + num(credit.shgLoanOutstanding);
+    const clOtherThanBankBorrowings = totalCL - clBankBorrowings;
+    const workingCapitalGap = totalCA - clOtherThanBankBorrowings;
+    const tandonMethod1Mpbf = Math.max(workingCapitalGap, 0) * 0.75;
+    const tandonMethod1Nwc = Math.max(workingCapitalGap, 0) * 0.25;
+    const tandonMethod2Mpbf = Math.max(totalCA * 0.75 - clOtherThanBankBorrowings, 0);
+    const tandonMethod2Nwc = totalCA * 0.25;
+
+    // Turnover Method now uses PROJECTED (Year 2 estimated) turnover by default, not last year's actual — a loan is
+    // repaid out of future performance, not the past, especially when it funds growth. Still overridable manually.
+    const projectedTurnover = projectedTurnoverOverride !== "" ? num(projectedTurnoverOverride) : salesY2;
+    const turnoverWcRequirement = projectedTurnover * 0.25;
+    const turnoverMargin = projectedTurnover * 0.05;
+    const turnoverBankFinance = projectedTurnover * 0.20;
+
+    // Household
+    const hhIncomeTotal = sum(...K2_INCOME_FIELDS.map((f) => hhInc[f.k]));
+    // Business profit feeding into eligibility now uses the PROJECTED Year 2 net profit, not last year's actual —
+    // repayment happens out of expected future performance during the loan period, not historical results.
+    const businessProfitLinked = Math.max(netProfitY2, 0);
+    const hhIncomeTotalWithBiz = hhIncomeTotal + businessProfitLinked;
+    const hhExpTotal = sum(...K2_EXPENDITURE_FIELDS.map((f) => hhExp[f.k])) + num(credit.shgEmi) * 12 + num(credit.bankLoanEmi) * 12 + num(credit.informalLoanEmi) * 12;
+    const householdSurplusAnnual = hhIncomeTotalWithBiz - hhExpTotal;
+    const monthlyHHIncome = hhIncomeTotalWithBiz / 12;
+    const monthlyHHExpenditure = hhExpTotal / 12;
+    const monthlyHouseholdSurplus = householdSurplusAnnual / 12;
+
+    // Total Project Cost & Total Loan Requested — derived from Working Capital + Term Loan, not entered separately.
+    const tlAmount = num(tl.tlAmount);
+    const wcLoanAmount = num(wc.wcLoanAmount);
+    const totalProjectCost = num(tl.quotedPrice) + num(wc.totalWcRequired);
+    const totalLoanRequested = tlAmount + wcLoanAmount;
+    const marginMoneyDerived = totalProjectCost - totalLoanRequested;
+
+    // K3 EMI schedule
+    const totalMonthlyEmi = num(credit.shgEmi) + num(credit.bankLoanEmi) + num(credit.informalLoanEmi) + num(loanF.proposedEmi);
+    const netCashSurplusAfterAllEmis = monthlyHouseholdSurplus - num(loanF.proposedEmi);
+
+    // EMI Feasibility (Sheet 6) — EMI applies only to the Term Loan portion; Working Capital is assessed separately via Tandon/Turnover methods above.
+    const emiMonthlyHHIncome = emiL1.monthlyHHIncomeOverride !== "" ? num(emiL1.monthlyHHIncomeOverride) : monthlyHHIncome;
+    const emiMonthlyHHExpenditureExclEmi = monthlyHHExpenditure - num(credit.shgEmi) - num(credit.bankLoanEmi) - num(credit.informalLoanEmi);
+    const emiMonthlyHHExpenditure = emiL1.monthlyHHExpenditureOverride !== "" ? num(emiL1.monthlyHHExpenditureOverride) : emiMonthlyHHExpenditureExclEmi;
+    const existingEmiBank = emiL1.existingEmiBankOverride !== "" ? num(emiL1.existingEmiBankOverride) : num(credit.bankLoanEmi);
+    const existingEmiShg = num(credit.shgEmi);
+    const existingEmiInformal = num(credit.informalLoanEmi);
+    const totalExistingEmi = existingEmiShg + existingEmiBank + existingEmiInformal;
+
+    // Moratorium: interest still accrues (and compounds) during the payment-free period, so the EMI (once it
+    // starts) is calculated on the capitalized principal, not the original loan amount.
+    const moratoriumMonths = num(tl.moratoriumMonths);
+    const monthlyRateForMoratorium = num(loanF.interestRate) / 100 / 12;
+    const tlPrincipalAfterMoratorium = tlAmount * Math.pow(1 + monthlyRateForMoratorium, moratoriumMonths);
+
+    const calculatedEmi = pmt(tlPrincipalAfterMoratorium, loanF.interestRate, loanF.tenureMonths);
+    const surplusBeforeNewEmi = emiMonthlyHHIncome - emiMonthlyHHExpenditure - totalExistingEmi;
+    const surplusAfterNewEmi = surplusBeforeNewEmi - calculatedEmi;
+    const safeEmiCapacity = Math.max(surplusBeforeNewEmi, 0) * 0.5;
+    const maxPrincipalAfterMoratorium = maxLoanFromEmi(safeEmiCapacity, loanF.interestRate, loanF.tenureMonths);
+    // Discount back through the moratorium capitalization so this is comparable to the originally-requested (pre-moratorium) amount.
+    const maxEligibleLoan = moratoriumMonths > 0 ? maxPrincipalAfterMoratorium / Math.pow(1 + monthlyRateForMoratorium, moratoriumMonths) : maxPrincipalAfterMoratorium;
+    const minTenureMonths = minTenure(tlPrincipalAfterMoratorium, loanF.interestRate, safeEmiCapacity);
+
+    const foir = emiMonthlyHHIncome ? ((totalExistingEmi + calculatedEmi) / emiMonthlyHHIncome) * 100 : 0;
+    const dscr = (totalExistingEmi + calculatedEmi) ? (surplusBeforeNewEmi + calculatedEmi + totalExistingEmi) / (totalExistingEmi + calculatedEmi) : 0;
+
+    // DSCR-based eligibility rating — banks generally treat 1.5 and above as comfortable/recommended.
+    let dscrLabel = "Weak — Not Recommended";
+    let dscrTone = "danger";
+    if (dscr >= 1.5) { dscrLabel = "Good — Recommended (DSCR ≥ 1.5)"; dscrTone = "ok"; }
+    else if (dscr >= 1) { dscrLabel = "Moderate — Recommend with Conditions (DSCR 1.0–1.49)"; dscrTone = "warn"; }
+
+    // Recommendation is based on the Term Loan (EMI-based) portion, AND now DSCR — up to 1.5 is the recommended
+    // threshold (a bank's usual comfort level), not just whether the amount technically fits the EMI capacity.
+    let recommendation = "Not Recommended";
+    let tone = "danger";
+    const loanReq = tlAmount;
+    const withinEligibility = loanReq > 0 && loanReq <= maxEligibleLoan;
+    const withinEligibilityConditions = loanReq > 0 && loanReq <= maxEligibleLoan * 1.1;
+    if (withinEligibility && dscr >= 1.5) { recommendation = "Recommend"; tone = "ok"; }
+    else if (withinEligibilityConditions && dscr >= 1) { recommendation = "Recommend with Conditions"; tone = "warn"; }
+
+    // Instead of a flat "Not Recommended", also work out what CAN actually be recommended: the affordable Term
+    // Loan (capped at EMI eligibility) and the affordable Working Capital/CC limit (capped at the higher of the
+    // Tandon Method II or Turnover Method ceiling) — whichever is lower than what was requested.
+    const wcEligibleLimit = Math.max(tandonMethod2Mpbf, turnoverBankFinance);
+    const recommendedTermLoan = Math.max(Math.min(tlAmount, maxEligibleLoan), 0);
+    const recommendedWc = Math.max(Math.min(wcLoanAmount, wcEligibleLimit), 0);
+    const termLoanWasReduced = recommendedTermLoan < tlAmount - 1;
+    const wcWasReduced = recommendedWc < wcLoanAmount - 1;
+
+    // Balance Sheet — Projected (Year 2), WITH the recommended loan facilities applied (this is what the balance
+    // sheet would look like after the Term Loan is disbursed and used to buy the asset, and the household carries
+    // on trading at the Year 2 projected level). Stock reuses the SAME figure already computed for the Year 2 P&L
+    // above (single source — never recalculated separately). Debtors/Creditors use the same holding-period
+    // composition, applied to Year 2 Sales/Purchases. Existing SHG/Bank/Informal balances are carried forward
+    // unchanged (no amortization schedule tracked).
+    const debtorsY2 = dailySalesY2 * debtorsDays;
+    const creditorsY2 = dailyPurchasesY2 * suppliersDays;
+    const stockY2 = closingStockY2; // single source — same value shown as Year 2 Closing Stock in the P&L
+
+    const faY2 = totalFA + num(tl.quotedPrice);
+    const oaY2 = totalOA;
+    const caY2 = sum(num(credit.cumulativeShgSavings), num(credit.ownSbSavings), num(credit.fdRd), num(credit.otherSavings), stockY2, debtorsY2, ...CA_FIELDS.map((f) => h3[f.k]));
+    const totalAssetsY2 = caY2 + faY2 + oaY2;
+    const clY2 = sum(num(credit.shgLoanOutstanding), num(credit.informalLoan), creditorsY2, ...CL_FIELDS.map((f) => h3[f.k]));
+    const ltlY2 = sum(num(credit.bankLoanOutstanding), recommendedTermLoan, ...LTL_FIELDS.map((f) => h3[f.k]));
+
+    // Capital is NOT a blind balancing plug here: it is rolled forward from Last Year's actual Capital using Net
+    // Profit and Drawings (both independently known) — Closing Capital = Opening Capital + Net Profit − Drawings.
+    // Assets are then INDEPENDENTLY checked against Liabilities + this rolled-forward Capital; if they don't match,
+    // that's surfaced as a genuine Balance Sheet Mismatch (Health Check) rather than silently hidden by a plug —
+    // a real projection commonly won't tally exactly, since the new asset purchase and margin money aren't tracked
+    // through a full cash-flow statement in this simplified 1-year model.
+    const ownersCapitalY2 = ownersCapital + netProfitY2 - num(drawings);
+    const totalLiabilitiesY2 = clY2 + ltlY2 + ownersCapitalY2;
+    const bsMismatchY2 = totalAssetsY2 - totalLiabilitiesY2;
+    const bsMismatchY2Flag = Math.abs(bsMismatchY2) > 1;
+
+    return {
+      rows, totalSales, totalPurchases, totalOtherIncome, avgMonthlySaleTotal, blendedMargin,
+      totalExpenditure, totalIncome, netProfit, netMargin, closingStock, cogs, grossProfit, grossMargin, avgMonthlyNetProfit, opexOnly,
+      totalCL, totalLTL, totalCA, totalFA, totalOA, totalAssets, ownersCapital, totalNetWorth, totalLiabilities, balances,
+      clOtherThanBankBorrowings, workingCapitalGap, tandonMethod1Mpbf, tandonMethod1Nwc, tandonMethod2Mpbf, tandonMethod2Nwc,
+      projectedTurnover, turnoverWcRequirement, turnoverMargin, turnoverBankFinance,
+      tlAmount, wcLoanAmount, totalProjectCost, totalLoanRequested, marginMoneyDerived, stockValueAuto, rawMaterialValueAuto, debtorsAuto, creditorsAuto, rawMaterialDays, stockHoldingDays, debtorsDays, suppliersDays, interestShgAuto, interestBankAuto, interestInformalAuto, interestOtherBankAuto, interestShgFinal, interestBankFinal, interestInformalFinal, interestOtherBankFinal, moratoriumMonths, tlPrincipalAfterMoratorium,
+      salesY2, salesY3, opexY2, opexY3, purchasesY2, purchasesY3, netProfitY1, netProfitY2, netProfitY3, annualEmi,
+      openingStockY2, closingStockY2, cogsY2, grossProfitY2, openingStockY3, closingStockY3, cogsY3, grossProfitY3,
+      hhIncomeTotalWithBiz, hhExpTotal, householdSurplusAnnual, monthlyHHIncome, monthlyHHExpenditure, monthlyHouseholdSurplus, businessProfitLinked,
+      totalMonthlyEmi, netCashSurplusAfterAllEmis,
+      calculatedEmi, surplusBeforeNewEmi, surplusAfterNewEmi, safeEmiCapacity, maxEligibleLoan, minTenureMonths,
+      foir, dscr, dscrLabel, dscrTone, recommendation, tone, loanReq, totalExistingEmi, existingEmiShg, existingEmiBank, existingEmiInformal, emiMonthlyHHExpenditureExclEmi,
+      wcEligibleLimit, recommendedTermLoan, recommendedWc, termLoanWasReduced, wcWasReduced,
+      stockY2, debtorsY2, creditorsY2, faY2, oaY2, caY2, totalAssetsY2, clY2, ltlY2, ownersCapitalY2, totalLiabilitiesY2, bsMismatchY2, bsMismatchY2Flag,
+    };
+  }, [h1, h2, govtSubsidy, openingStock, h3, drawings, credit, proj, loanF, tl, wc, enterprise, hhInc, hhExp, emiL1, projectedTurnoverOverride]);
+
+  // Auto-suggest the proposed EMI from the PMT calculation once loan terms are entered (still overridable)
+  useEffect(() => {
+    if (loanF.proposedEmi === "" && calc.calculatedEmi > 0) {
+      setLoanF((l) => (l.proposedEmi !== "" ? l : { ...l, proposedEmi: Math.round(calc.calculatedEmi) }));
+    }
+  }, [calc.calculatedEmi]);
+
+  async function loadSubmissions() {
+    setSubmissionsLoading(true);
+    setSubmissionsError("");
+    try {
+      const listRes = await window.storage.list("submissions:", true);
+      const keys = listRes?.keys || [];
+      const items = [];
+      for (const key of keys) {
+        try {
+          const res = await window.storage.get(key, true);
+          if (res?.value) items.push(JSON.parse(res.value));
+        } catch (e) {
+          // skip unreadable entry
+        }
+      }
+      items.sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+      setSubmissions(items);
+    } catch (e) {
+      setSubmissionsError("Couldn't load submissions. Please try refreshing.");
+    } finally {
+      setSubmissionsLoading(false);
+    }
+  }
+
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [shareStatus, setShareStatus] = useState("");
+
+  function buildReportText() {
+    return [
+      "IELA Credit Advisor — Business Analysis & Bank Loan Assessment",
+      `${enterprise.enterpriseName || "Enterprise"} — ${identity.memberName || "Member"} (${identity.shgName || "SHG"})`,
+      "",
+      `Annual Sales: ${inr(calc.totalSales)}`,
+      `Net Profit: ${inr(calc.netProfit)}`,
+      `Owner's Capital: ${inr(calc.ownersCapital)}`,
+      `Total Project Cost: ${inr(calc.totalProjectCost)}  Margin: ${inr(calc.marginMoneyDerived)}`,
+      `Working Capital Loan: ${inr(calc.wcLoanAmount)}   Term Loan: ${inr(calc.tlAmount)}   Total: ${inr(calc.totalLoanRequested)}`,
+      `Max Eligible Term Loan (EMI-based): ${inr(calc.maxEligibleLoan)}`,
+      `DSCR: ${calc.dscr.toFixed(2)}   FOIR: ${pct(calc.foir)}`,
+      `Recommendation: ${calc.recommendation}`,
+    ].join("\n");
+  }
+
+  async function shareAsText() {
+    setShareStatus("");
+    const text = buildReportText();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "IELA Credit Report", text });
+        setShareStatus("shared");
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return; // user cancelled the share sheet
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareStatus("copied");
+    } catch (e) {
+      setShareStatus("error");
+    }
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) return resolve();
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("script load failed"));
+      document.body.appendChild(s);
+    });
+  }
+
+  async function shareAsPdf() {
+    setPdfBusy(true);
+    setShareStatus("");
+    try {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        setShareStatus("pdf-unavailable");
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const lines = buildReportText().split("\n");
+      let y = 15;
+      doc.setFontSize(13);
+      doc.text(lines[0], 10, y);
+      y += 8;
+      doc.setFontSize(11);
+      doc.text(lines[1], 10, y);
+      y += 10;
+      doc.setFontSize(10);
+      for (let i = 3; i < lines.length; i++) {
+        doc.text(lines[i], 10, y);
+        y += 7;
+      }
+      const blob = doc.output("blob");
+      const fileName = `${(enterprise.enterpriseName || "IELA-report").replace(/\s+/g, "_")}.pdf`;
+      const file = new File([blob], fileName, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "IELA Credit Report", text: "Business analysis & bank loan assessment" });
+        setShareStatus("shared");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setShareStatus("downloaded");
+      }
+    } catch (e) {
+      if (!(e && e.name === "AbortError")) setShareStatus("error");
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
+  const [fsBusy, setFsBusy] = useState(false);
+  const [fsStatus, setFsStatus] = useState("");
+
+  async function downloadFinancialStatementPdf() {
+    setFsBusy(true);
+    setFsStatus("");
+    try {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        setFsStatus("pdf-unavailable");
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const left = 15, right = 195, pageBottom = 280;
+      let y = 18;
+
+      const ensureSpace = (needed = 8) => {
+        if (y + needed > pageBottom) {
+          doc.addPage();
+          y = 18;
+        }
+      };
+      const sectionHeader = (text) => {
+        ensureSpace(13);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 8, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11);
+        doc.setFont(undefined, "bold");
+        doc.text(text, left, y);
+        doc.setTextColor(0, 0, 0);
+        doc.setFont(undefined, "normal");
+        y += 10;
+      };
+      const row = (label, value, opts = {}) => {
+        ensureSpace(7);
+        doc.setFontSize(10);
+        doc.setFont(undefined, opts.bold ? "bold" : "normal");
+        doc.text(String(label), left, y);
+        doc.text(String(value), right, y, { align: "right" });
+        y += 6.5;
+        doc.setFont(undefined, "normal");
+      };
+      const note = (text) => {
+        ensureSpace(10);
+        doc.setFontSize(8.5);
+        doc.setFont(undefined, "italic");
+        const wrapped = doc.splitTextToSize(text, right - left);
+        doc.text(wrapped, left, y);
+        y += wrapped.length * 4.2 + 3;
+        doc.setFont(undefined, "normal");
+      };
+      const triRow = (label, y1v, y2v, y3v, bold) => {
+        ensureSpace(7);
+        doc.setFontSize(9);
+        doc.setFont(undefined, bold ? "bold" : "normal");
+        doc.text(label, left, y);
+        doc.text(y1v, 130, y, { align: "right" });
+        doc.text(y2v, 163, y, { align: "right" });
+        doc.text(y3v, right, y, { align: "right" });
+        y += 6;
+        doc.setFont(undefined, "normal");
+      };
+      const colMidX = (left + right) / 2;
+      const ledgerTable = (title, dr, cr) => {
+        const drTotal = dr.reduce((s, r) => s + (r.amount || 0), 0);
+        const crTotal = cr.reduce((s, r) => s + (r.amount || 0), 0);
+        const grand = Math.max(drTotal, crTotal);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 24;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Dr.", colLeftLabelX, y); doc.text("Amount (₹)", colLeftAmtX, y, { align: "right" });
+        doc.text("Cr.", colRightLabelX, y); doc.text("Amount (₹)", colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxLen = Math.max(dr.length, cr.length);
+        for (let i = 0; i < maxLen; i++) {
+          const dItem = dr[i], cItem = cr[i];
+          const dLines = dItem ? doc.splitTextToSize(`To ${dItem.label}`, labelW) : [];
+          const cLines = cItem ? doc.splitTextToSize(`By ${cItem.label}`, labelW) : [];
+          const lineCount = Math.max(dLines.length, cLines.length, 1);
+          ensureSpace(lineCount * 4.3 + 2);
+          doc.setFontSize(8);
+          if (dItem) { doc.setFont(undefined, dItem.bold ? "bold" : "normal"); doc.text(dLines, colLeftLabelX, y); doc.text(inr(dItem.amount), colLeftAmtX, y, { align: "right" }); }
+          if (cItem) { doc.setFont(undefined, cItem.bold ? "bold" : "normal"); doc.text(cLines, colRightLabelX, y); doc.text(inr(cItem.amount), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += lineCount * 4.3 + 1.5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("Total", colLeftLabelX, y); doc.text(inr(grand), colLeftAmtX, y, { align: "right" });
+        doc.text("Total", colRightLabelX, y); doc.text(inr(grand), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+      };
+      const bsTable = (title, liabSections, assetSections, noteText) => {
+        const liabTotal = liabSections.reduce((s, sec) => s + sec.total, 0);
+        const assetTotal = assetSections.reduce((s, sec) => s + sec.total, 0);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 22;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Liabilities", colLeftLabelX, y);
+        doc.text("Assets", colRightLabelX, y);
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxSec = Math.max(liabSections.length, assetSections.length);
+        for (let i = 0; i < maxSec; i++) {
+          const lSec = liabSections[i], aSec = assetSections[i];
+          ensureSpace(6);
+          doc.setFontSize(7.5); doc.setFont(undefined, "bold");
+          if (lSec) doc.text(lSec.heading.toUpperCase(), colLeftLabelX, y);
+          if (aSec) doc.text(aSec.heading.toUpperCase(), colRightLabelX, y);
+          doc.setFont(undefined, "normal");
+          y += 4;
+          const maxItems = Math.max(lSec ? lSec.items.length : 0, aSec ? aSec.items.length : 0);
+          for (let j = 0; j < maxItems; j++) {
+            const lIt = lSec && lSec.items[j], aIt = aSec && aSec.items[j];
+            const lLines = lIt ? doc.splitTextToSize(lIt.label, labelW) : [];
+            const aLines = aIt ? doc.splitTextToSize(aIt.label, labelW) : [];
+            const lineCount = Math.max(lLines.length, aLines.length, 1);
+            ensureSpace(lineCount * 4 + 1);
+            doc.setFontSize(7.5);
+            if (lIt) { doc.text(lLines, colLeftLabelX, y); doc.text(inr(lIt.amount), colLeftAmtX, y, { align: "right" }); }
+            if (aIt) { doc.text(aLines, colRightLabelX, y); doc.text(inr(aIt.amount), colRightAmtX, y, { align: "right" }); }
+            y += lineCount * 4 + 1;
+          }
+          ensureSpace(5);
+          doc.setFont(undefined, "bold"); doc.setFontSize(7.5);
+          if (lSec) { doc.text(`Total ${lSec.heading}`, colLeftLabelX, y); doc.text(inr(lSec.total), colLeftAmtX, y, { align: "right" }); }
+          if (aSec) { doc.text(`Total ${aSec.heading}`, colRightLabelX, y); doc.text(inr(aSec.total), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += 5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("TOTAL LIABILITIES", colLeftLabelX, y); doc.text(inr(liabTotal), colLeftAmtX, y, { align: "right" });
+        doc.text("TOTAL ASSETS", colRightLabelX, y); doc.text(inr(assetTotal), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+        if (noteText) note(noteText);
+      };
+
+      doc.setFontSize(16);
+      doc.setFont(undefined, "bold");
+      doc.text("FINANCIAL STATEMENTS FOR BANK LOAN APPRAISAL", 105, y, { align: "center" });
+      y += 6;
+      doc.setFontSize(9);
+      doc.setFont(undefined, "italic");
+      doc.setTextColor(184, 134, 43);
+      doc.text("DAY-NRLM Enterprise Loan — Annexure III Business Analysis", 105, y, { align: "center" });
+      doc.setTextColor(0, 0, 0);
+      doc.setFont(undefined, "normal");
+      y += 10;
+
+      sectionHeader("1. Applicant & Enterprise Details");
+      row("SHG Name", identity.shgName || "—");
+      row("Member Name", identity.memberName || "—");
+      row("Enterprise Name", enterprise.enterpriseName || "—");
+      row("Business Activity", enterprise.currentActivity || "—");
+      row("Business Start Date", enterprise.startDate || "—");
+      row("Experience (Years)", enterprise.experience || "—");
+      row("District / State", enterprise.districtState || `${identity.district || ""}, ${identity.state || ""}`);
+      row("Bank & Branch", `${identity.bankName || ""}, ${identity.branchName || ""}`);
+      y += 4;
+
+      sectionHeader("2. Trading & Profit and Loss Account — Last Year (Actual)");
+      {
+        const ledger = buildTradingPLLedger(calc, openingStock, govtSubsidy, h2);
+        ledgerTable("Trading Account", ledger.trading.dr, ledger.trading.cr);
+        ledgerTable("Profit & Loss Account", ledger.pl.dr, ledger.pl.cr);
+        note(`Gross Margin ${pct(calc.grossMargin)} · Net Margin ${pct(calc.netMargin)} · Includes actual interest paid — SHG ${inr(calc.interestShgFinal)}, Bank ${inr(calc.interestBankFinal)}, Informal ${inr(calc.interestInformalFinal)}.`);
+      }
+
+      sectionHeader("3. Balance Sheet — Last Year (Actual)");
+      {
+        const bsActual = buildBalanceSheetBreakup(calc, credit, h3);
+        bsTable("Balance Sheet (Last Year Actual)", bsActual.liabSections, bsActual.assetSections);
+        note(`Balance Sheet tallies: Assets ${inr(calc.totalAssets)} = Liabilities ${inr(calc.totalLiabilities)}.`);
+        const bsY2 = buildBalanceSheetBreakupY2(calc);
+        bsTable(
+          "Balance Sheet (Year 2 Projected, loan applied)",
+          bsY2.liabSections,
+          bsY2.assetSections,
+          "Category totals only — Year 2 is a simplified one-year projection, not itemised like the Actual year above."
+        );
+        if (calc.bsMismatchY2Flag) {
+          note(`BALANCE SHEET MISMATCH (Year 2): Assets and Liabilities+Capital differ by ${inr(Math.abs(calc.bsMismatchY2))} — expected in a simplified 1-year projection (Capital is rolled forward from Last Year, not plugged). The Last Year Actual sheet above is unaffected.`);
+        } else {
+          note(`Year 2 estimate includes the recommended Term Loan (${inr(calc.recommendedTermLoan)}) as newly disbursed and the new asset it funds; existing loan balances carried forward unchanged.`);
+        }
+      }
+
+      sectionHeader("4. Working Capital Assessment");
+      row("Projected Annual Turnover (Year 2)", inr(calc.projectedTurnover));
+      row("— Working Capital Requirement (25% of turnover)", inr(calc.turnoverWcRequirement));
+      row("— Borrower's Margin (5% of turnover)", inr(calc.turnoverMargin));
+      row("— Bank Finance (20% of turnover)", inr(calc.turnoverBankFinance), { bold: true });
+      note("Turnover Method (Nayak Committee): Working Capital Requirement (25%) = Bank Finance (20%) + Borrower's Margin (5%). Based on Year 2 projected turnover, not last year's actual — the loan is repaid from expected future business, not the past.");
+      row("Tandon Committee Method I — MPBF", inr(calc.tandonMethod1Mpbf));
+      row("Tandon Committee Method II — MPBF", inr(calc.tandonMethod2Mpbf));
+      y += 2;
+      row("Working Capital / CC Requested", inr(calc.wcLoanAmount));
+      row("Recommended Working Capital / CC Limit", inr(calc.recommendedWc), { bold: true });
+      note(
+        calc.wcWasReduced
+          ? `Reduced from the ${inr(calc.wcLoanAmount)} requested to ${inr(calc.recommendedWc)} — the ceiling from the higher of Tandon Method II (${inr(calc.tandonMethod2Mpbf)}) and the Turnover Method (${inr(calc.turnoverBankFinance)}).`
+          : `The full amount requested (${inr(calc.wcLoanAmount)}) is within the assessed eligibility.`
+      );
+
+      sectionHeader("5. Trading & P&L — 3-Year Comparison");
+      ensureSpace(8);
+      doc.setFontSize(9);
+      doc.setFont(undefined, "bold");
+      doc.text("Particulars", left, y);
+      doc.text("Last Year", 130, y, { align: "right" });
+      doc.text("Year 2", 163, y, { align: "right" });
+      doc.text("Year 3", right, y, { align: "right" });
+      y += 6;
+      doc.setFont(undefined, "normal");
+      triRow("Sales", inr(calc.totalSales), inr(calc.salesY2), inr(calc.salesY3));
+      triRow("Purchases / COGS", inr(calc.totalPurchases), inr(calc.cogsY2), inr(calc.cogsY3));
+      triRow("Net Profit / (Loss)", inr(calc.netProfitY1), inr(calc.netProfitY2), inr(calc.netProfitY3), true);
+      note(`Growth assumptions: Sales +${proj.growthSalesY2}% (Yr2), +${proj.growthSalesY3}% (Yr3); Operating Expenditure +${proj.growthOpexY2}% (Yr2), +${proj.growthOpexY3}% (Yr3).`);
+
+      sectionHeader("6. Proposed Loan Summary");
+      row("Total Project Cost", inr(calc.totalProjectCost));
+      row("Margin Money", inr(calc.marginMoneyDerived));
+      row("Working Capital Loan Requested", inr(calc.wcLoanAmount));
+      row("Term Loan Amount Requested", inr(calc.tlAmount));
+      row("Total Loan Requested", inr(calc.totalLoanRequested), { bold: true });
+      row("Term Loan Tenure", `${loanF.tenureMonths} months`);
+      row("Interest Rate (Term Loan)", `${loanF.interestRate}% p.a.`);
+      y += 2;
+      row("Recommended Term Loan", inr(calc.recommendedTermLoan), { bold: true });
+      row("EMI on Recommended Term Loan", inr(pmt(calc.recommendedTermLoan, loanF.interestRate, loanF.tenureMonths)));
+      note(
+        calc.termLoanWasReduced
+          ? `Reduced from the ${inr(calc.tlAmount)} requested to ${inr(calc.recommendedTermLoan)} — the maximum the household's repayment capacity supports (DSCR up to 1.5, Max Eligible Loan ${inr(calc.maxEligibleLoan)}).`
+          : `The full amount requested (${inr(calc.tlAmount)}) is within the assessed eligibility.`
+      );
+
+      sectionHeader("7. Household Assessment & Repayment Capacity");
+      row("Monthly Household Income", inr(calc.monthlyHHIncome));
+      row("Monthly Household Expenditure", inr(calc.monthlyHHExpenditure));
+      row("Monthly Household Surplus", inr(calc.monthlyHouseholdSurplus));
+      row("DSCR", calc.dscr.toFixed(2));
+      row("FOIR", pct(calc.foir));
+
+      sectionHeader("8. Bank Officer's Recommendation");
+      row("Recommended Term Loan", inr(calc.recommendedTermLoan), { bold: true });
+      row("Recommended Working Capital / CC Limit", inr(calc.recommendedWc), { bold: true });
+      row("DSCR", `${calc.dscr.toFixed(2)} (${calc.dscrLabel})`);
+      row("FOIR", pct(calc.foir));
+      y += 3;
+      ensureSpace(14);
+      const recColor = calc.tone === "ok" ? [47, 79, 51] : calc.tone === "warn" ? [122, 84, 16] : [124, 43, 45];
+      doc.setFontSize(13);
+      doc.setFont(undefined, "bold");
+      doc.setTextColor(recColor[0], recColor[1], recColor[2]);
+      doc.text(`OVERALL: ${calc.recommendation.toUpperCase()}`, 105, y, { align: "center" });
+      doc.setTextColor(0, 0, 0);
+      doc.setFont(undefined, "normal");
+      y += 10;
+      ensureSpace(20);
+      doc.setFontSize(9);
+      const guidanceLines = [];
+      if (calc.termLoanWasReduced) guidanceLines.push(`Term Loan requested ${inr(calc.tlAmount)} was reduced to the recommended ${inr(calc.recommendedTermLoan)} to fit repayment capacity (DSCR up to 1.5 is the recommended threshold).`);
+      if (calc.wcWasReduced) guidanceLines.push(`Working Capital requested ${inr(calc.wcLoanAmount)} was reduced to the recommended ${inr(calc.recommendedWc)}, the ceiling from the Tandon/Turnover methods.`);
+      if (!calc.termLoanWasReduced && !calc.wcWasReduced) guidanceLines.push(`Both the Term Loan and Working Capital amounts requested are within the assessed eligibility.`);
+      const guidance = guidanceLines.join(" ");
+      const wrapped = doc.splitTextToSize(guidance, right - left);
+      doc.text(wrapped, left, y);
+      y += wrapped.length * 4.5 + 15;
+
+      ensureSpace(30);
+      doc.setFontSize(10);
+      doc.text("Prepared by: _____________________     Vitta Sakhi / BPM", left, y);
+      y += 10;
+      doc.text("Reviewed by: _____________________     BPM", left, y);
+      y += 10;
+      doc.text("Date: _____________________", left, y);
+
+      const blob = doc.output("blob");
+      const fileName = `Financial_Statements_${(enterprise.enterpriseName || identity.memberName || "IELA").replace(/\s+/g, "_")}.pdf`;
+      const file = new File([blob], fileName, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Financial Statements for Bank", text: "Financial statements for bank loan appraisal" });
+        setFsStatus("shared");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setFsStatus("downloaded");
+      }
+    } catch (e) {
+      if (!(e && e.name === "AbortError")) setFsStatus("error");
+    } finally {
+      setFsBusy(false);
+    }
+  }
+
+  const [plbsBusy, setPlbsBusy] = useState(false);
+  const [plbsStatus, setPlbsStatus] = useState("");
+
+  async function downloadPLBSPdf(mode) {
+    setPlbsBusy(true);
+    setPlbsStatus("");
+    try {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        setPlbsStatus("pdf-unavailable");
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const left = 15, right = 195, pageBottom = 280;
+      let y = 18;
+      const ensureSpace = (needed = 8) => { if (y + needed > pageBottom) { doc.addPage(); y = 18; } };
+      const sectionHeader = (text) => {
+        ensureSpace(13);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 8, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11);
+        doc.setFont(undefined, "bold");
+        doc.text(text, left, y);
+        doc.setTextColor(0, 0, 0);
+        doc.setFont(undefined, "normal");
+        y += 10;
+      };
+      const subheader = (text) => {
+        ensureSpace(9);
+        doc.setFontSize(10);
+        doc.setFont(undefined, "bold");
+        doc.setTextColor(184, 134, 43);
+        doc.text(text, left, y);
+        doc.setTextColor(0, 0, 0);
+        doc.setFont(undefined, "normal");
+        y += 7;
+      };
+      const row = (label, value, opts = {}) => {
+        ensureSpace(7);
+        doc.setFontSize(10);
+        doc.setFont(undefined, opts.bold ? "bold" : "normal");
+        doc.text(String(label), left, y);
+        doc.text(String(value), right, y, { align: "right" });
+        y += 6.5;
+        doc.setFont(undefined, "normal");
+      };
+      const note = (text) => {
+        ensureSpace(10);
+        doc.setFontSize(8.5);
+        doc.setFont(undefined, "italic");
+        const wrapped = doc.splitTextToSize(text, right - left);
+        doc.text(wrapped, left, y);
+        y += wrapped.length * 4.2 + 3;
+        doc.setFont(undefined, "normal");
+      };
+      const twoRow = (label, y2v, y3v, bold) => {
+        ensureSpace(7);
+        doc.setFontSize(9);
+        doc.setFont(undefined, bold ? "bold" : "normal");
+        doc.text(label, left, y);
+        doc.text(y2v, 148, y, { align: "right" });
+        doc.text(y3v, right, y, { align: "right" });
+        y += 6;
+        doc.setFont(undefined, "normal");
+      };
+      const colMidX = (left + right) / 2;
+      const ledgerTable = (title, dr, cr) => {
+        const drTotal = dr.reduce((s, r) => s + (r.amount || 0), 0);
+        const crTotal = cr.reduce((s, r) => s + (r.amount || 0), 0);
+        const grand = Math.max(drTotal, crTotal);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 24;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Dr.", colLeftLabelX, y); doc.text("Amount (₹)", colLeftAmtX, y, { align: "right" });
+        doc.text("Cr.", colRightLabelX, y); doc.text("Amount (₹)", colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxLen = Math.max(dr.length, cr.length);
+        for (let i = 0; i < maxLen; i++) {
+          const dItem = dr[i], cItem = cr[i];
+          const dLines = dItem ? doc.splitTextToSize(`To ${dItem.label}`, labelW) : [];
+          const cLines = cItem ? doc.splitTextToSize(`By ${cItem.label}`, labelW) : [];
+          const lineCount = Math.max(dLines.length, cLines.length, 1);
+          ensureSpace(lineCount * 4.3 + 2);
+          doc.setFontSize(8);
+          if (dItem) { doc.setFont(undefined, dItem.bold ? "bold" : "normal"); doc.text(dLines, colLeftLabelX, y); doc.text(inr(dItem.amount), colLeftAmtX, y, { align: "right" }); }
+          if (cItem) { doc.setFont(undefined, cItem.bold ? "bold" : "normal"); doc.text(cLines, colRightLabelX, y); doc.text(inr(cItem.amount), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += lineCount * 4.3 + 1.5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("Total", colLeftLabelX, y); doc.text(inr(grand), colLeftAmtX, y, { align: "right" });
+        doc.text("Total", colRightLabelX, y); doc.text(inr(grand), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+      };
+      const bsTable = (title, liabSections, assetSections, noteText) => {
+        const liabTotal = liabSections.reduce((s, sec) => s + sec.total, 0);
+        const assetTotal = assetSections.reduce((s, sec) => s + sec.total, 0);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 22;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Liabilities", colLeftLabelX, y);
+        doc.text("Assets", colRightLabelX, y);
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxSec = Math.max(liabSections.length, assetSections.length);
+        for (let i = 0; i < maxSec; i++) {
+          const lSec = liabSections[i], aSec = assetSections[i];
+          ensureSpace(6);
+          doc.setFontSize(7.5); doc.setFont(undefined, "bold");
+          if (lSec) doc.text(lSec.heading.toUpperCase(), colLeftLabelX, y);
+          if (aSec) doc.text(aSec.heading.toUpperCase(), colRightLabelX, y);
+          doc.setFont(undefined, "normal");
+          y += 4;
+          const maxItems = Math.max(lSec ? lSec.items.length : 0, aSec ? aSec.items.length : 0);
+          for (let j = 0; j < maxItems; j++) {
+            const lIt = lSec && lSec.items[j], aIt = aSec && aSec.items[j];
+            const lLines = lIt ? doc.splitTextToSize(lIt.label, labelW) : [];
+            const aLines = aIt ? doc.splitTextToSize(aIt.label, labelW) : [];
+            const lineCount = Math.max(lLines.length, aLines.length, 1);
+            ensureSpace(lineCount * 4 + 1);
+            doc.setFontSize(7.5);
+            if (lIt) { doc.text(lLines, colLeftLabelX, y); doc.text(inr(lIt.amount), colLeftAmtX, y, { align: "right" }); }
+            if (aIt) { doc.text(aLines, colRightLabelX, y); doc.text(inr(aIt.amount), colRightAmtX, y, { align: "right" }); }
+            y += lineCount * 4 + 1;
+          }
+          ensureSpace(5);
+          doc.setFont(undefined, "bold"); doc.setFontSize(7.5);
+          if (lSec) { doc.text(`Total ${lSec.heading}`, colLeftLabelX, y); doc.text(inr(lSec.total), colLeftAmtX, y, { align: "right" }); }
+          if (aSec) { doc.text(`Total ${aSec.heading}`, colRightLabelX, y); doc.text(inr(aSec.total), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += 5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("TOTAL LIABILITIES", colLeftLabelX, y); doc.text(inr(liabTotal), colLeftAmtX, y, { align: "right" });
+        doc.text("TOTAL ASSETS", colRightLabelX, y); doc.text(inr(assetTotal), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+        if (noteText) note(noteText);
+      };
+
+      doc.setFontSize(16);
+      doc.setFont(undefined, "bold");
+      doc.text("PROFIT & LOSS ACCOUNT AND BALANCE SHEET", 105, y, { align: "center" });
+      y += 6;
+      doc.setFontSize(9);
+      doc.setFont(undefined, "italic");
+      doc.setTextColor(184, 134, 43);
+      doc.text("DAY-NRLM Enterprise Loan — Annexure III Business Analysis", 105, y, { align: "center" });
+      doc.setTextColor(0, 0, 0);
+      doc.setFont(undefined, "normal");
+      y += 10;
+
+      sectionHeader("Applicant & Enterprise Details");
+      row("SHG Name", identity.shgName || "—");
+      row("Member Name", identity.memberName || "—");
+      row("Enterprise Name", enterprise.enterpriseName || "—");
+      row("Type of Enterprise", enterprise.enterpriseType || "—");
+      row("Bank & Branch", `${identity.bankName || ""}, ${identity.branchName || ""}`);
+      y += 4;
+
+      sectionHeader("1. Trading & Profit and Loss Account — Last Year (Actual)");
+      {
+        const ledger = buildTradingPLLedger(calc, openingStock, govtSubsidy, h2);
+        ledgerTable("Trading Account", ledger.trading.dr, ledger.trading.cr);
+        ledgerTable("Profit & Loss Account", ledger.pl.dr, ledger.pl.cr);
+        note(`Gross Margin ${pct(calc.grossMargin)} · Net Margin ${pct(calc.netMargin)}.`);
+      }
+
+      sectionHeader("2. Trading & Profit and Loss Account — Projected");
+      ensureSpace(8);
+      doc.setFontSize(9);
+      doc.setFont(undefined, "bold");
+      doc.text("Particulars", left, y);
+      doc.text("Year 2", 148, y, { align: "right" });
+      doc.text("Year 3", right, y, { align: "right" });
+      y += 6;
+      doc.setFont(undefined, "normal");
+      twoRow("Sales", inr(calc.salesY2), inr(calc.salesY3));
+      twoRow("Purchases / COGS", inr(calc.cogsY2), inr(calc.cogsY3));
+      twoRow("Gross Profit", inr(calc.grossProfitY2), inr(calc.grossProfitY3), true);
+      twoRow("Operating Expenditure (incl. interest)", inr(calc.opexY2), inr(calc.opexY3));
+      twoRow("Net Profit / (Loss)", inr(calc.netProfitY2), inr(calc.netProfitY3), true);
+      note(`Growth assumptions: Sales +${proj.growthSalesY2}% (Yr2), +${proj.growthSalesY3}% (Yr3); Operating Expenditure +${proj.growthOpexY2}% (Yr2), +${proj.growthOpexY3}% (Yr3). COGS estimated from Sales at the same blended margin as last year.`);
+
+      sectionHeader("3. Balance Sheet — Last Year (Actual)");
+      {
+        const bsActual = buildBalanceSheetBreakup(calc, credit, h3);
+        bsTable("Balance Sheet (Last Year Actual)", bsActual.liabSections, bsActual.assetSections);
+        note(`Balance Sheet tallies: Assets ${inr(calc.totalAssets)} = Liabilities ${inr(calc.totalLiabilities)}.`);
+        note(`${calc.rawMaterialDays > 0 ? "Raw Material/" : ""}Stock/Debtors/Suppliers' Credit holding period (${enterprise.enterpriseType || "—"}): ${calc.rawMaterialDays > 0 ? `Raw Material ${calc.rawMaterialDays}d, ` : ""}Stock ${calc.stockHoldingDays}d, Debtors ${calc.debtorsDays}d, Suppliers ${calc.suppliersDays}d.`);
+      }
+
+      sectionHeader("4. Balance Sheet — Projected (Year 2, with loan facilities applied)");
+      {
+        const bsY2 = buildBalanceSheetBreakupY2(calc);
+        bsTable(
+          "Balance Sheet (Year 2 Projected)",
+          bsY2.liabSections,
+          bsY2.assetSections,
+          "Category totals only — Year 2 is a simplified one-year projection, not itemised like the Actual year above."
+        );
+        if (calc.bsMismatchY2Flag) {
+          note(`BALANCE SHEET MISMATCH: Assets ${inr(calc.totalAssetsY2)} vs Liabilities+Capital ${inr(calc.totalLiabilitiesY2)} — differ by ${inr(Math.abs(calc.bsMismatchY2))}. Expected in a simplified 1-year projection (Capital is rolled forward from Last Year, not plugged). The Last Year Actual sheet above is unaffected and still tallies exactly.`);
+        } else {
+          note(`Balance Sheet tallies: Assets ${inr(calc.totalAssetsY2)} = Liabilities ${inr(calc.totalLiabilitiesY2)}. Estimated — existing SHG/Bank/Informal loan balances carried forward unchanged (no amortization schedule assumed); recommended Term Loan (${inr(calc.recommendedTermLoan)}) added as newly disbursed and applied to fund the new asset.`);
+        }
+      }
+
+      ensureSpace(30);
+      doc.setFontSize(10);
+      doc.text("Prepared by: _____________________     Vitta Sakhi / BPM", left, y);
+      y += 10;
+      doc.text("Reviewed by: _____________________     BPM", left, y);
+      y += 10;
+      doc.text("Date: _____________________", left, y);
+
+      const blob = doc.output("blob");
+      const fileName = `PL_and_BS_${(enterprise.enterpriseName || identity.memberName || "IELA").replace(/\s+/g, "_")}.pdf`;
+      if (mode === "print") {
+        const url = URL.createObjectURL(blob);
+        const win = window.open(url, "_blank");
+        if (!win) {
+          setPlbsStatus("popup-blocked");
+        } else {
+          setPlbsStatus("print-opened");
+        }
+        return;
+      }
+      const file = new File([blob], fileName, { type: "application/pdf" });
+      if (mode === "share" && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "P&L and Balance Sheet", text: "Trading & P&L Account and Balance Sheet" });
+        setPlbsStatus("shared");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setPlbsStatus("downloaded");
+      }
+    } catch (e) {
+      if (!(e && e.name === "AbortError")) setPlbsStatus("error");
+    } finally {
+      setPlbsBusy(false);
+    }
+  }
+
+  const [clafBusy, setClafBusy] = useState(false);
+  const [clafStatus, setClafStatus] = useState("");
+
+  async function downloadLoanApplicationPdf(mode) {
+    setClafBusy(true);
+    setClafStatus("");
+    try {
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        await loadScriptOnce("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      }
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        setClafStatus("pdf-unavailable");
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const left = 15, right = 195, pageBottom = 280;
+      let y = 18;
+      const ensureSpace = (needed = 8) => { if (y + needed > pageBottom) { doc.addPage(); y = 18; } };
+      const sectionHeader = (text) => {
+        ensureSpace(13);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 8, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11);
+        doc.setFont(undefined, "bold");
+        doc.text(text, left, y);
+        doc.setTextColor(0, 0, 0);
+        doc.setFont(undefined, "normal");
+        y += 10;
+      };
+      const subheader = (text) => {
+        ensureSpace(9);
+        doc.setFontSize(10);
+        doc.setFont(undefined, "bold");
+        doc.setTextColor(184, 134, 43);
+        doc.text(text, left, y);
+        doc.setTextColor(0, 0, 0);
+        doc.setFont(undefined, "normal");
+        y += 7;
+      };
+      const row = (label, value, opts = {}) => {
+        ensureSpace(7);
+        doc.setFontSize(10);
+        doc.setFont(undefined, opts.bold ? "bold" : "normal");
+        doc.text(String(label), left, y);
+        doc.text(String(value === "" || value === undefined || value === null ? "—" : value), right, y, { align: "right" });
+        y += 6.5;
+        doc.setFont(undefined, "normal");
+      };
+      const note = (text) => {
+        ensureSpace(10);
+        doc.setFontSize(8.5);
+        doc.setFont(undefined, "italic");
+        const wrapped = doc.splitTextToSize(text, right - left);
+        doc.text(wrapped, left, y);
+        y += wrapped.length * 4.2 + 3;
+        doc.setFont(undefined, "normal");
+      };
+      const twoRow = (label, y2v, y3v, bold) => {
+        ensureSpace(7);
+        doc.setFontSize(9);
+        doc.setFont(undefined, bold ? "bold" : "normal");
+        doc.text(label, left, y);
+        doc.text(y2v, 148, y, { align: "right" });
+        doc.text(y3v, right, y, { align: "right" });
+        y += 6;
+        doc.setFont(undefined, "normal");
+      };
+      const colMidX = (left + right) / 2;
+      const ledgerTable = (title, dr, cr) => {
+        const drTotal = dr.reduce((s, r) => s + (r.amount || 0), 0);
+        const crTotal = cr.reduce((s, r) => s + (r.amount || 0), 0);
+        const grand = Math.max(drTotal, crTotal);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 24;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Dr.", colLeftLabelX, y); doc.text("Amount (₹)", colLeftAmtX, y, { align: "right" });
+        doc.text("Cr.", colRightLabelX, y); doc.text("Amount (₹)", colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxLen = Math.max(dr.length, cr.length);
+        for (let i = 0; i < maxLen; i++) {
+          const dItem = dr[i], cItem = cr[i];
+          const dLines = dItem ? doc.splitTextToSize(`To ${dItem.label}`, labelW) : [];
+          const cLines = cItem ? doc.splitTextToSize(`By ${cItem.label}`, labelW) : [];
+          const lineCount = Math.max(dLines.length, cLines.length, 1);
+          ensureSpace(lineCount * 4.3 + 2);
+          doc.setFontSize(8);
+          if (dItem) { doc.setFont(undefined, dItem.bold ? "bold" : "normal"); doc.text(dLines, colLeftLabelX, y); doc.text(inr(dItem.amount), colLeftAmtX, y, { align: "right" }); }
+          if (cItem) { doc.setFont(undefined, cItem.bold ? "bold" : "normal"); doc.text(cLines, colRightLabelX, y); doc.text(inr(cItem.amount), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += lineCount * 4.3 + 1.5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("Total", colLeftLabelX, y); doc.text(inr(grand), colLeftAmtX, y, { align: "right" });
+        doc.text("Total", colRightLabelX, y); doc.text(inr(grand), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+      };
+      const bsTable = (title, liabSections, assetSections, noteText) => {
+        const liabTotal = liabSections.reduce((s, sec) => s + sec.total, 0);
+        const assetTotal = assetSections.reduce((s, sec) => s + sec.total, 0);
+        const colLeftLabelX = left, colLeftAmtX = colMidX - 4, colRightLabelX = colMidX + 4, colRightAmtX = right;
+        const labelW = colMidX - 4 - left - 22;
+        ensureSpace(14);
+        doc.setFillColor(31, 59, 51);
+        doc.rect(left - 2, y - 5, right - left + 4, 7, "F");
+        doc.setTextColor(255, 255, 255); doc.setFontSize(10); doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        doc.setTextColor(0, 0, 0); doc.setFont(undefined, "normal");
+        y += 8;
+        const tableStartY = y - 5;
+        doc.setFontSize(8.5); doc.setFont(undefined, "bold");
+        doc.text("Liabilities", colLeftLabelX, y);
+        doc.text("Assets", colRightLabelX, y);
+        doc.setFont(undefined, "normal");
+        y += 5;
+        const maxSec = Math.max(liabSections.length, assetSections.length);
+        for (let i = 0; i < maxSec; i++) {
+          const lSec = liabSections[i], aSec = assetSections[i];
+          ensureSpace(6);
+          doc.setFontSize(7.5); doc.setFont(undefined, "bold");
+          if (lSec) doc.text(lSec.heading.toUpperCase(), colLeftLabelX, y);
+          if (aSec) doc.text(aSec.heading.toUpperCase(), colRightLabelX, y);
+          doc.setFont(undefined, "normal");
+          y += 4;
+          const maxItems = Math.max(lSec ? lSec.items.length : 0, aSec ? aSec.items.length : 0);
+          for (let j = 0; j < maxItems; j++) {
+            const lIt = lSec && lSec.items[j], aIt = aSec && aSec.items[j];
+            const lLines = lIt ? doc.splitTextToSize(lIt.label, labelW) : [];
+            const aLines = aIt ? doc.splitTextToSize(aIt.label, labelW) : [];
+            const lineCount = Math.max(lLines.length, aLines.length, 1);
+            ensureSpace(lineCount * 4 + 1);
+            doc.setFontSize(7.5);
+            if (lIt) { doc.text(lLines, colLeftLabelX, y); doc.text(inr(lIt.amount), colLeftAmtX, y, { align: "right" }); }
+            if (aIt) { doc.text(aLines, colRightLabelX, y); doc.text(inr(aIt.amount), colRightAmtX, y, { align: "right" }); }
+            y += lineCount * 4 + 1;
+          }
+          ensureSpace(5);
+          doc.setFont(undefined, "bold"); doc.setFontSize(7.5);
+          if (lSec) { doc.text(`Total ${lSec.heading}`, colLeftLabelX, y); doc.text(inr(lSec.total), colLeftAmtX, y, { align: "right" }); }
+          if (aSec) { doc.text(`Total ${aSec.heading}`, colRightLabelX, y); doc.text(inr(aSec.total), colRightAmtX, y, { align: "right" }); }
+          doc.setFont(undefined, "normal");
+          y += 5;
+        }
+        ensureSpace(7);
+        doc.setDrawColor(120, 120, 120);
+        doc.line(colLeftLabelX, y - 1, colRightAmtX, y - 1);
+        y += 3.5;
+        doc.setFont(undefined, "bold"); doc.setFontSize(8.5);
+        doc.text("TOTAL LIABILITIES", colLeftLabelX, y); doc.text(inr(liabTotal), colLeftAmtX, y, { align: "right" });
+        doc.text("TOTAL ASSETS", colRightLabelX, y); doc.text(inr(assetTotal), colRightAmtX, y, { align: "right" });
+        doc.setFont(undefined, "normal");
+        const tableEndY = y + 1.5;
+        doc.setDrawColor(200, 200, 200);
+        doc.line(colMidX, tableStartY, colMidX, tableEndY);
+        y += 6;
+        if (noteText) note(noteText);
+      };
+      const pageTitle = (title, subtitle) => {
+        doc.setFontSize(15);
+        doc.setFont(undefined, "bold");
+        doc.text(title, 105, y, { align: "center" });
+        y += 6;
+        if (subtitle) {
+          doc.setFontSize(9);
+          doc.setFont(undefined, "italic");
+          doc.setTextColor(184, 134, 43);
+          doc.text(subtitle, 105, y, { align: "center" });
+          doc.setTextColor(0, 0, 0);
+          y += 8;
+        }
+        doc.setFont(undefined, "normal");
+      };
+
+      // ---------- Page 1: Header, SHG & Member ID, Credit History, Proprietor Info ----------
+      pageTitle("COMMON LOAN APPLICATION FORM", "Loan application for loans to individual Women SHG members under DAY-NRLM (IBA-approved format)");
+      row("Bank", identity.bankName);
+      row("Branch", identity.branchName);
+      row("District", identity.district);
+      row("State", identity.state);
+      y += 3;
+      note(`I/We ${identity.memberName || "—"} W/o-D/o-S/o ${identity.fatherHusband || "—"}, resident of Village/GP ${identity.village || "—"}, ${identity.gp || "—"}, Block ${identity.block || "—"}, District ${identity.district || "—"} as a member of SHG group, hereby apply for a loan of Rs. ${inr(calc.totalLoanRequested)}/-`);
+
+      sectionHeader("A. SHG and Member ID");
+      row("SHG Name", identity.shgName);
+      row("DAY NRLM SHG ID", identity.shgId);
+      row("SHG Member Name", identity.memberName);
+      row("DAY NRLM Member ID", identity.memberId);
+
+      sectionHeader("B. Member's Credit History with her SHG");
+      row("1. Member of SHG since", identity.dateOfVisit ? `${credit.memberSince || "—"} years (as on ${identity.dateOfVisit})` : `${credit.memberSince || "—"} years`);
+      row("2. No. of times loan taken from SHG in last 3 years", credit.loansLast3Yrs);
+      row("3. Amount of the last loan taken from SHG", inr(num(credit.lastLoanAmount)));
+      row("4. Highest loan amount ever taken from SHG in last 3 years", inr(num(credit.highestLoanEver)));
+      row("5. Current loan amount outstanding with her SHG", inr(num(credit.shgLoanOutstanding)));
+      row("6. Current monthly instalment payable to SHG", inr(num(credit.shgEmi)));
+      row("7. No. of times EMI delayed >30 days in last 12 months", credit.emiDelays);
+      row("8. Cumulative saving of member with SHG", inr(num(credit.cumulativeShgSavings)));
+
+      sectionHeader("C. Information of the Proprietor/Partners");
+      row("Name", identity.memberName);
+      row("Date of Birth", identity.dob);
+      row("Gender", identity.gender);
+      row("Mobile No.", identity.mobile);
+      row("Educational Qualification", identity.eduQualification);
+      row("Experience in proposed activity (Yrs)", enterprise.experience);
+      row("Relation with the applicant", "Self (Proprietor)");
+      row("ID Proof Document / No.", `${identity.idProofDocument || "—"} / ${identity.idProofNo || "—"}`);
+      row("Address Proof Document / No.", `${identity.addressProofDocument || "—"} / ${identity.addressProofNo || "—"}`);
+      row("PAN Card", identity.pan);
+
+      // ---------- Page 2: Business Information, Registration, Existing Banking ----------
+      doc.addPage();
+      y = 18;
+      sectionHeader("Business Information");
+      row("Name of Unit", enterprise.enterpriseName);
+      row("Describe the Business", enterprise.currentActivity);
+      row("Constitution", enterprise.constitution || "Proprietary");
+      row("Current Business Address", enterprise.businessAddress);
+      row("District / State", enterprise.districtState || `${identity.district || ""}, ${identity.state || ""}`);
+      row("PIN Code", enterprise.pinCode);
+      row("Business Premises", enterprise.premises);
+      row("Mobile No.", identity.mobile);
+      row("Business Activity", tl.newOrReplacement === "New Purchase" ? "Proposed (expansion)" : "Existing");
+      row("Date of Commencement of Business", enterprise.startDate);
+      row("Social Category", enterprise.socialCategory);
+
+      sectionHeader("D. Registration / Certification Details");
+      row("Regn. under MSME (Udyam Portal) URP/UAP", identity.udyam);
+      row("Regn. under Shops & Establishment Act", enterprise.shopsActRegn);
+      row("GST Registration", identity.gst || "Not registered");
+
+      sectionHeader("E. Existing Banking / Credit Facilities");
+      row("Savings Bank — Bank/Branch, A/c No.", `${identity.bankName || "—"}, ${identity.sbAccount || "—"}`);
+      row("Cash Credit/OD — Outstanding", inr(num(h3.clBankLoanST)));
+      row("Term Loan — Bank Name, Outstanding, EMI", `${identity.bankName || "—"}, ${inr(num(credit.bankLoanOutstanding))}, EMI ${inr(num(credit.bankLoanEmi))}`);
+      row("Informal Loan — Outstanding, EMI", `${inr(num(credit.informalLoan))}, EMI ${inr(num(credit.informalLoanEmi))}`);
+
+      // ---------- Page 3: Loan Facility Applied For, Enterprise Performance, Household, Machinery ----------
+      doc.addPage();
+      y = 18;
+      sectionHeader("F. Loan Facility Applied For");
+      row("Cash Credit/OD — Purpose", wc.wcPurpose);
+      row("Cash Credit/OD — Amount", inr(calc.wcLoanAmount));
+      row("Cash Credit/OD — Margin Money (own contribution)", inr(num(wc.totalWcRequired) - calc.wcLoanAmount));
+      row("Term Loan — Purpose", tl.tlPurpose);
+      row("Term Loan — Amount", inr(calc.tlAmount));
+      row("Term Loan — Margin Money (own contribution)", inr(calc.totalProjectCost - calc.totalLoanRequested));
+      row("Total Loan Applied For", inr(calc.totalLoanRequested), { bold: true });
+      note("Source of fund for working capital, if Term Loan applied for alone: not applicable — both facilities applied for together.");
+
+      sectionHeader("G. Enterprise/Unit Performance");
+      ensureSpace(8);
+      doc.setFontSize(9);
+      doc.setFont(undefined, "bold");
+      doc.text("Particulars", left, y);
+      doc.text("Last Year (Actual)", 145, y, { align: "right" });
+      doc.text("Projection Year 1", right, y, { align: "right" });
+      y += 6;
+      doc.setFont(undefined, "normal");
+      twoRow("Sales/Revenue", inr(calc.totalSales), inr(calc.salesY2));
+      twoRow("Net Profit", inr(calc.netProfit), inr(calc.netProfitY2));
+
+      sectionHeader("I. Household (HH) Income & Expenditure");
+      row("Family Members (Nos.)", k1.totalMembers);
+      row("Earning Members (Nos.)", k1.earningMembers);
+      row("Annual HH Income", inr(calc.hhIncomeTotalWithBiz));
+      row("Annual HH Expenditure", inr(calc.hhExpTotal));
+
+      sectionHeader("J. Details of Machinery/Equipment or Raw Materials");
+      subheader("Working Capital Loan (Cash Credit/OD)");
+      row("Details of raw materials", wc.wcStockType);
+      subheader("Term Loan");
+      row("Machine/Equipment required", tl.assetDescription);
+      row("Purpose", tl.tlPurpose);
+      row("Name of Supplier", tl.supplierName);
+      row("Total Cost (Machine + Installation + Transport)", inr(num(tl.quotedPrice)));
+      row("My Own Contribution", inr(num(tl.quotedPrice) - calc.tlAmount));
+      row("Loan Required", inr(calc.tlAmount));
+      row("Moratorium Period (Months)", num(tl.moratoriumMonths));
+      row("Total Repayment Period incl. Moratorium (Months)", num(tl.moratoriumMonths) + num(loanF.tenureMonths));
+
+      // ---------- Page 4: Declaration ----------
+      doc.addPage();
+      y = 18;
+      sectionHeader("Declaration");
+      doc.setFontSize(9);
+      const declLines = [
+        "a. I hereby confirm that I have not availed any loan facility from any Bank/FI/NBFC/MFIs for this unit and the purpose mentioned in this loan application.",
+        "b. I hereby authorize the bank to disclose all or any particular details or information relating to my loan accounts with the Bank to any other financial institutions, government or any agency(ies) as may be considered necessary or desirable by the Bank.",
+        "c. I hereby declare that the particulars given above are true and correct to the best of my knowledge and belief.",
+      ];
+      declLines.forEach((line) => {
+        const wrapped = doc.splitTextToSize(line, right - left);
+        ensureSpace(wrapped.length * 4.5 + 4);
+        doc.text(wrapped, left, y);
+        y += wrapped.length * 4.5 + 4;
+      });
+      y += 20;
+      doc.text("Signature / Thumb Impression of the applicant: _____________________", left, y);
+      y += 12;
+      doc.text("Place: _____________________", left, y);
+      y += 10;
+      doc.text(`Date: ${identity.dateOfVisit || "_____________________"}`, left, y);
+
+      // ---------- Annexure-1: Past Performance / Future Estimates ----------
+      doc.addPage();
+      y = 18;
+      sectionHeader("Annexure-1: Additional Information (for loans above ₹2.00 lacs)");
+      subheader("Past Performance / Future Estimates — Projected");
+      row("Sales", inr(calc.salesY2));
+      row("Working Capital Cycle (Months)", (num(wc.wcCycleDays) / 30).toFixed(1));
+      row("Inventory (Stock)", inr(calc.stockValueAuto));
+      row("Debtors", inr(calc.debtorsAuto));
+      row("Creditors", inr(calc.creditorsAuto));
+      row("Promoters' Contribution (Margin Money)", inr(calc.marginMoneyDerived));
+      row("Limits (Total Loan Requested)", inr(calc.totalLoanRequested));
+      y += 4;
+      subheader("Past Performance / Future Estimates");
+      ensureSpace(8);
+      doc.setFontSize(9);
+      doc.setFont(undefined, "bold");
+      doc.text("Particulars", left, y);
+      doc.text("Past Yr-I (Actual)", 105, y, { align: "right" });
+      doc.text("Present Yr (Est.)", 140, y, { align: "right" });
+      doc.text("Proj. Yr I", 168, y, { align: "right" });
+      doc.text("Proj. Yr II", right, y, { align: "right" });
+      y += 6;
+      doc.setFont(undefined, "normal");
+      const fourRow = (label, a, b, c, d, bold) => {
+        ensureSpace(7);
+        doc.setFontSize(9);
+        doc.setFont(undefined, bold ? "bold" : "normal");
+        doc.text(label, left, y);
+        doc.text(a, 105, y, { align: "right" });
+        doc.text(b, 140, y, { align: "right" });
+        doc.text(c, 168, y, { align: "right" });
+        doc.text(d, right, y, { align: "right" });
+        y += 6;
+        doc.setFont(undefined, "normal");
+      };
+      fourRow("Net Sales", inr(calc.totalSales), inr(calc.totalSales), inr(calc.salesY2), inr(calc.salesY3));
+      fourRow("Net Profit", inr(calc.netProfit), inr(calc.netProfit), inr(calc.netProfitY2), inr(calc.netProfitY3));
+      fourRow("Capital (NW)", inr(calc.ownersCapital), inr(calc.ownersCapital), inr(calc.ownersCapitalY2), "—", true);
+      note("Present Year (Estimate) is shown same as Last Year (Actual) since this app does not separately capture an in-progress current-year estimate.");
+
+      // ---------- Attachment: Financial Statements (P&L + Balance Sheet) ----------
+      doc.addPage();
+      y = 18;
+      pageTitle("ATTACHMENT: PROFIT & LOSS ACCOUNT AND BALANCE SHEET", "DAY-NRLM Enterprise Loan — Annexure III Business Analysis");
+
+      sectionHeader("1. Trading & Profit and Loss Account — Last Year (Actual)");
+      {
+        const ledger = buildTradingPLLedger(calc, openingStock, govtSubsidy, h2);
+        ledgerTable("Trading Account", ledger.trading.dr, ledger.trading.cr);
+        ledgerTable("Profit & Loss Account", ledger.pl.dr, ledger.pl.cr);
+      }
+
+      sectionHeader("2. Trading & Profit and Loss Account — Projected");
+      ensureSpace(8);
+      doc.setFontSize(9);
+      doc.setFont(undefined, "bold");
+      doc.text("Particulars", left, y);
+      doc.text("Year 2", 148, y, { align: "right" });
+      doc.text("Year 3", right, y, { align: "right" });
+      y += 6;
+      doc.setFont(undefined, "normal");
+      twoRow("Sales", inr(calc.salesY2), inr(calc.salesY3));
+      twoRow("Purchases / COGS", inr(calc.cogsY2), inr(calc.cogsY3));
+      twoRow("Gross Profit", inr(calc.grossProfitY2), inr(calc.grossProfitY3), true);
+      twoRow("Net Profit / (Loss)", inr(calc.netProfitY2), inr(calc.netProfitY3), true);
+
+      sectionHeader("3. Balance Sheet — Last Year (Actual)");
+      {
+        const bsActual = buildBalanceSheetBreakup(calc, credit, h3);
+        bsTable("Balance Sheet (Last Year Actual)", bsActual.liabSections, bsActual.assetSections);
+        note(`Balance Sheet tallies: Assets ${inr(calc.totalAssets)} = Liabilities ${inr(calc.totalLiabilities)}.`);
+      }
+
+      sectionHeader("4. Balance Sheet — Projected (Year 2, loan applied)");
+      {
+        const bsY2 = buildBalanceSheetBreakupY2(calc);
+        bsTable("Balance Sheet (Year 2 Projected)", bsY2.liabSections, bsY2.assetSections, "Category totals only — Year 2 is a simplified projection.");
+        if (calc.bsMismatchY2Flag) {
+          note(`BALANCE SHEET MISMATCH: differ by ${inr(Math.abs(calc.bsMismatchY2))} — expected in a simplified projection.`);
+        }
+      }
+
+      const blob = doc.output("blob");
+      const fileName = `Loan_Application_${(enterprise.enterpriseName || identity.memberName || "IELA").replace(/\s+/g, "_")}.pdf`;
+      if (mode === "print") {
+        const url = URL.createObjectURL(blob);
+        const win = window.open(url, "_blank");
+        if (!win) {
+          setClafStatus("popup-blocked");
+        } else {
+          setClafStatus("print-opened");
+        }
+        return;
+      }
+      const file = new File([blob], fileName, { type: "application/pdf" });
+      if (mode === "share" && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Common Loan Application Form", text: "Common Loan Application Form for submission to bank" });
+        setClafStatus("shared");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setClafStatus("downloaded");
+      }
+    } catch (e) {
+      if (!(e && e.name === "AbortError")) setClafStatus("error");
+    } finally {
+      setClafBusy(false);
+    }
+  }
+
+  async function submitToBPM() {
+    setSubmitStatus("saving");
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const payload = {
+      id,
+      submittedAt: new Date().toISOString(),
+      shgName: identity.shgName,
+      memberName: identity.memberName,
+      enterpriseName: enterprise.enterpriseName,
+      loanReq: calc.tlAmount,
+      totalLoanRequested: calc.totalLoanRequested,
+      maxEligibleLoan: calc.maxEligibleLoan,
+      totalProjectCost: calc.totalProjectCost,
+      marginMoney: calc.marginMoneyDerived,
+      netProfit: calc.netProfit,
+      ownersCapital: calc.ownersCapital,
+      dscr: calc.dscr,
+      foir: calc.foir,
+      recommendation: calc.recommendation,
+      tone: calc.tone,
+    };
+    try {
+      const res = await window.storage.set(`submissions:${id}`, JSON.stringify(payload), true);
+      setSubmitStatus(res ? "saved" : "error");
+    } catch (e) {
+      setSubmitStatus("error");
+    }
+  }
+
+  function buildSampleDataObject() {
+    return {
+      identity: {
+        block: "Selu", gp: "Ambika", village: "Wardha Rural", shgName: "Jai Bhavani SHG",
+        district: "Wardha", state: "Maharashtra", bankName: "Bank of Maharashtra", branchName: "Wardha Main",
+        ifsc: "MAHB0001234", sbAccount: "60123456789",
+        memberName: "Sunita Devi", fatherHusband: "Ramesh Devi", memberId: "WRD-SHG-0456", dob: "1988-05-14",
+        pan: "ABCDE1234F", mobile: "98765 43210", udyam: "UDYAM-MH-03-0012345", gst: "",
+        memberBankName: "Bank of Maharashtra", memberBranchName: "Wardha Main", memberIfsc: "MAHB0001234", memberSbAccount: "60198765432",
+        vittaSakhi: "Meena Tai", dateOfVisit: "2026-01-15",
+      },
+      documents: Object.fromEntries(DOCUMENTS.map((doc) => [doc.k, { status: "Collected", remarks: "" }])),
+      enterprise: {
+        enterpriseName: "Sunita General Store", enterpriseType: "Trading", activityType: "Grocery & FMCG retail",
+        startDate: "2019-06-01", currentActivity: "Grocery & household goods retail", plannedActivity: "Add cold storage for dairy & beverages",
+        businessAddress: "Shop No. 4, Main Bazar Road, Selu", districtState: "Wardha, Maharashtra",
+        premises: "Rented", monthlyRent: 1200, experience: 6, employees: 1, recordsAvailable: "Yes", recordsType: "Notebook ledger + mobile app",
+      },
+      credit: {
+        memberSince: 6, loansLast3Yrs: 3, lastLoanAmount: 15000, highestLoanEver: 20000,
+        shgLoanOutstanding: 18000, shgEmi: 1500, shgInterestRate: 12, emiDelays: 0, cumulativeShgSavings: 22000,
+        ownSbSavings: 8500, fdRd: 5000, otherSavings: 2000,
+        bankLoanOutstanding: 150000, bankLoanEmi: 4200, bankLoanInterestRate: 11,
+        informalLoan: 10000, informalLoanEmi: 800, informalLoanInterestRate: 24, cibilScore: "NTC",
+      },
+      loanF: { marginSource: "Bank Savings Account", tenureMonths: 36, interestRate: 12 },
+      wc: { wcPurpose: "Stock purchase for festive season", wcStockType: "Grocery / FMCG packaged goods", wcCycleDays: 90, totalWcRequired: 30000, wcLoanAmount: 27000, marginPercent: 10 },
+      tl: {
+        tlPurpose: "Purchase of refrigerator & display shelving", assetDescription: "Double-door refrigerator + display shelving unit",
+        newOrReplacement: "New Purchase", assetLife: 8, supplierName: "Kelvin Appliances, Wardha", quotedPrice: 150000, tlAmount: 135000, marginPercent: 10, moratoriumMonths: 2,
+      },
+      h1: {
+        high: { months: 3, dailySale: 1800, avgMonthlySaleManual: "", margin: 28, otherInc: 500 },
+        low: { months: 3, dailySale: 900, avgMonthlySaleManual: "", margin: 22, otherInc: 200 },
+        avg: { months: 6, dailySale: "", avgMonthlySaleManual: 42000, margin: 25, otherInc: 350 },
+      },
+      h2: {
+        wages: 18000, familyLabour: 12000, rent: 14400, electricity: 6000, maintenance: 3600,
+        transport: 8400, packing: 4200, commission: 0, bankCharges: 600, gstPaid: 0, depreciation: 4500, otherExp1: 2400, otherExp2: 0,
+        // realistic actual interest figures (interest is manual entry, matching Outstanding × Rate for this demo)
+        interestShgOverride: 2160, interestBankOverride: 16500, interestInformalOverride: 2400,
+      },
+      govtSubsidy: 6000,
+      openingStock: 24000,
+      h3: {
+        clBankLoanST: 0, clAdvanceReceived: 0, clGstPayable: 0, clOther: 0, ltOther: 0,
+        cashInHand: 3500, advancePaidSuppliers: 0, otherCA: 0,
+        landBuilding: 0, plantMachinery: 150000, toolsEquipment: 6000, furniture: 6000, vehicle: 0, otherFA: 0,
+        securityDeposits: 5000, otherAssets: 0,
+      },
+      drawings: 6000,
+      k1: { totalMembers: 5, earningMembers: 2, existingHhLoan: "No", hhLoanDetail: "", houseType: "Semi-Pucca", bplApl: "APL" },
+      hhInc: { wagesSalary: 60000, farmingIncome: 24000, livestockIncome: 0, rentalIncome: 0, govtTransfers: 12000, remittances: 0, otherIncome1: 6000, otherIncome2: 0 },
+      hhExp: { housing: 42000, food: 60000, transport: 9600, education: 14400, medical: 7200, social: 6000, otherExpenses: 4800 },
+    };
+  }
+
+  function loadSampleData() {
+    applyImportedData(buildSampleDataObject());
+  }
+
+  function downloadDemoData() {
+    const payload = buildSampleDataObject();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "IELA_Demo_Data_Sunita_General_Store.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  const [importError, setImportError] = useState("");
+  const [importOk, setImportOk] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState("");
+  const [restoredFromAutosave, setRestoredFromAutosave] = useState(false);
+  const autosaveReady = useRef(false);
+
+  function buildDataPayload() {
+    return {
+      identity, documents, enterprise, credit, loanF, wc, tl, h1, h2, govtSubsidy, openingStock, h3, drawings, proj, k1, hhInc, hhExp,
+      emiL1, projectedTurnoverOverride,
+    };
+  }
+
+  function applyImportedData(data) {
+    if (data.identity) setIdentity((cur) => ({ ...cur, ...data.identity }));
+    if (data.documents) setDocuments((cur) => ({ ...cur, ...data.documents }));
+    if (data.enterprise) setEnterprise((cur) => ({ ...cur, ...data.enterprise }));
+    if (data.credit) setCredit((cur) => ({ ...cur, ...data.credit }));
+    if (data.loanF) setLoanF((cur) => ({ ...cur, ...data.loanF }));
+    if (data.wc) setWc((cur) => ({ ...cur, ...data.wc }));
+    if (data.tl) setTl((cur) => ({ ...cur, ...data.tl }));
+    if (data.h1) setH1(data.h1);
+    if (data.h2) setH2((cur) => ({ ...cur, ...data.h2 }));
+    if (data.govtSubsidy !== undefined) setGovtSubsidy(data.govtSubsidy);
+    if (data.openingStock !== undefined) setOpeningStock(data.openingStock);
+    if (data.h3) setH3((cur) => ({ ...cur, ...data.h3 }));
+    if (data.drawings !== undefined) setDrawings(data.drawings);
+    if (data.proj) setProj((cur) => ({ ...cur, ...data.proj }));
+    if (data.k1) setK1((cur) => ({ ...cur, ...data.k1 }));
+    if (data.hhInc) setHhInc((cur) => ({ ...cur, ...data.hhInc }));
+    if (data.hhExp) setHhExp((cur) => ({ ...cur, ...data.hhExp }));
+    if (data.emiL1) setEmiL1((cur) => ({ ...cur, ...data.emiL1 }));
+    if (data.projectedTurnoverOverride !== undefined) setProjectedTurnoverOverride(data.projectedTurnoverOverride);
+  }
+
+  // Restore autosaved data once, when the app first opens.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await window.storage.get("autosave", false);
+        if (res && res.value) {
+          applyImportedData(JSON.parse(res.value));
+          setRestoredFromAutosave(true);
+        }
+      } catch (e) {
+        // no autosave yet — normal on first use
+      } finally {
+        autosaveReady.current = true;
+      }
+    })();
+  }, []);
+
+  // Autosave on every change (debounced), so data survives closing the app — until "Delete All Data" is used.
+  useEffect(() => {
+    if (!autosaveReady.current) return;
+    const t = setTimeout(async () => {
+      try {
+        await window.storage.set("autosave", JSON.stringify(buildDataPayload()), false);
+        setAutosaveStatus("saved");
+      } catch (e) {
+        setAutosaveStatus("error");
+      }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [identity, documents, enterprise, credit, loanF, wc, tl, h1, h2, govtSubsidy, openingStock, h3, drawings, proj, k1, hhInc, hhExp, emiL1, projectedTurnoverOverride]);
+
+  async function deleteAllData() {
+    try {
+      await window.storage.delete("autosave", false);
+    } catch (e) {
+      // ignore — nothing to delete
+    }
+    setIdentity(Object.fromEntries([...SHG_FIELDS, ...MEMBER_FIELDS].map((f) => [f.k, ""])));
+    setDocuments(Object.fromEntries(DOCUMENTS.map((d) => [d.k, { status: "Pending", remarks: "" }])));
+    setEnterprise(Object.fromEntries(ENTERPRISE_FIELDS.map((f) => [f.k, ""])));
+    setCredit(Object.fromEntries(CREDIT_HISTORY_FIELDS.map((f) => [f.k, ""])));
+    setLoanF({
+      totalProjectCost: "", marginMoney: "", loanRequested: "",
+      ...Object.fromEntries(F1_FIELDS.map((f) => [f.k, f.k === "tenureMonths" ? 36 : f.k === "interestRate" ? 12 : ""])),
+    });
+    setWc({ ...Object.fromEntries(F2_FIELDS.map((f) => [f.k, ""])), wcCycleDays: 90, totalWcRequired: "", wcLoanAmount: "", marginPercent: 10 });
+    setTl({ ...Object.fromEntries(F3_FIELDS.map((f) => [f.k, ""])), quotedPrice: "", tlAmount: "", marginPercent: 10 });
+    setH1({
+      high: { months: 3, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+      low: { months: 3, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+      avg: { months: 6, dailySale: "", avgMonthlySaleManual: "", margin: "", otherInc: "" },
+    });
+    setH2({ ...Object.fromEntries(H2_EXPENDITURE_FIELDS.map((f) => [f.k, ""])), interestShgOverride: "", interestBankOverride: "", interestInformalOverride: "", interestOtherBankOverride: "" });
+    setGovtSubsidy("");
+    setOpeningStock("");
+    setH3({ ...Object.fromEntries([...CL_FIELDS, ...LTL_FIELDS, ...CA_FIELDS, ...FA_FIELDS, ...OA_FIELDS].map((f) => [f.k, ""])), clBankLoanSTRate: "" });
+    setDrawings("");
+    setProj({ growthSalesY2: 20, growthSalesY3: 15, growthOpexY2: 15, growthOpexY3: 12, growthEmployeesY2: 50, growthEmployeesY3: 0 });
+    setK1(Object.fromEntries(K1_FIELDS.map((f) => [f.k, ""])));
+    setHhInc(Object.fromEntries(K2_INCOME_FIELDS.map((f) => [f.k, ""])));
+    setHhExp(Object.fromEntries(K2_EXPENDITURE_FIELDS.map((f) => [f.k, ""])));
+    setEmiL1({ monthlyHHIncomeOverride: "", monthlyHHExpenditureOverride: "", existingEmiBankOverride: "" });
+    setProjectedTurnoverOverride("");
+    setStep(0);
+    setAutosaveStatus("");
+    setRestoredFromAutosave(false);
+  }
+
+  function exportData() {
+    const payload = buildDataPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const fileName = `${(enterprise.enterpriseName || identity.memberName || "IELA-application").replace(/\s+/g, "_")}.json`;
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function importData(file) {
+    setImportError("");
+    setImportOk(false);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = JSON.parse(e.target.result);
+        applyImportedData(data);
+        setImportOk(true);
+      } catch (err) {
+        setImportError("Couldn't read that file — make sure it's a JSON file exported from this app (via 'Export Data').");
+      }
+    };
+    reader.onerror = () => setImportError("Couldn't read that file.");
+    reader.readAsText(file);
+  }
+
+  const missingRequired = () => {
+    if (step === 0) return [!identity.shgName && "Name of SHG", !identity.memberName && "Member Name"].filter(Boolean);
+    if (step === 1) return [!enterprise.enterpriseName && "Enterprise Name", tl.tlAmount === "" && wc.wcLoanAmount === "" && "Working Capital or Term Loan Amount"].filter(Boolean);
+    return [];
+  };
+
+  const monthsTotal = num(h1.high.months) + num(h1.low.months) + num(h1.avg.months);
+  const monthsDiff = 12 - monthsTotal;
+
+  const hardBlockReason = () => {
+    if (step === 0) {
+      const pending = DOCUMENTS.filter((d) => documents[d.k].status !== "Collected" && documents[d.k].status !== "Not Applicable").map((d) => d.l.split(" / ")[0]);
+      if (pending.length) return `All documents must be marked Collected (or Not Applicable) before continuing. Still pending: ${pending.join(", ")}. / आगे बढ़ने से पहले सभी दस्तावेज़ Collected होने चाहिए।`;
+    }
+    if (step === 2) {
+      if (monthsTotal !== 12) return `High + Low + Average period months must add up to 12 (currently ${monthsTotal}, difference of ${monthsDiff > 0 ? monthsDiff + " short" : Math.abs(monthsDiff) + " over"}). / महीनों का कुल योग 12 होना चाहिए (वर्तमान: ${monthsTotal})।`;
+    }
+    return null;
+  };
+
+  const issues = useMemo(() => {
+    const list = [];
+    const missingMandatory = MEMBER_FIELDS.filter((f) => f.mandatory && !identity[f.k]).map((f) => f.l);
+    if (missingMandatory.length)
+      list.push({ tone: "warn", title: "Missing mandatory member details", detail: `${missingMandatory.join(", ")} not filled in.`, fix: "Complete these fields in Step 1 (Identity) — required for KYC and bank submission." });
+
+    const pendingMandatoryDocs = DOCUMENTS.filter((d) => d.mandatory && documents[d.k].status !== "Collected").map((d) => d.l);
+    if (pendingMandatoryDocs.length)
+      list.push({ tone: "warn", title: "Mandatory documents not yet collected", detail: pendingMandatoryDocs.join(", "), fix: "Collect these before submitting the application to the bank." });
+
+    if (calc.ownersCapital < 0)
+      list.push({ tone: "danger", title: "Negative owner's capital", detail: `Total liabilities other than capital (${inr(calc.totalCL + calc.totalLTL)}) exceed total assets (${inr(calc.totalAssets)}) by ${inr(Math.abs(calc.ownersCapital))}.`, fix: "The business may be technically insolvent on paper. Re-check liability entries in Step 3, or this loan needs stronger justification before proceeding." });
+
+    if (enterprise.premises !== "Rented" && num(h2.rent) > 0)
+      list.push({ tone: "warn", title: "Rent booked but premises not marked Rented", detail: `Business Premises is "${enterprise.premises || "not set"}" but ${inr(num(h2.rent))} of Rent is booked in Income & Expenditure (Step 3).`, fix: "If rent is genuinely paid, set Business Premises to 'Rented' in Step 2. If the premises is owned, remove the Rent expense instead." });
+
+    if (enterprise.enterpriseType === "Manufacturing" && num(h3.plantMachinery) === 0)
+      list.push({ tone: "warn", title: "Manufacturing business with zero machinery", detail: "Type of Enterprise is 'Manufacturing' but Plant & Machinery in the Balance Sheet (Step 3, Fixed Assets) is ₹0.", fix: "Manufacturing typically needs some machinery/equipment — check if this was missed in Step 3, or correct the Type of Enterprise in Step 2 if it's actually Trading/Services." });
+
+    if (enterprise.startDate) {
+      const businessAgeYears = (new Date() - new Date(enterprise.startDate)) / (1000 * 60 * 60 * 24 * 365.25);
+      if (businessAgeYears >= 0 && num(enterprise.experience) > businessAgeYears + 1) {
+        const ageDisplay = businessAgeYears < 1 ? `${Math.round(businessAgeYears * 12)} months` : `${businessAgeYears.toFixed(1)} years`;
+        list.push({ tone: "warn", title: "Business age doesn't match stated experience", detail: `Business Start Date implies the business is about ${ageDisplay} old, but Business Experience is entered as ${enterprise.experience} years.`, fix: "Check Business Start Date and Business Experience in Step 2 — one of them is likely incorrect (experience may include time before this specific enterprise, or the start date may be wrong)." });
+      }
+    }
+
+    if (num(enterprise.employees) > 0 && num(h2.wages) === 0)
+      list.push({ tone: "warn", title: "Employees present but zero wage expense", detail: `No. of Employees is ${enterprise.employees} but Wages & Labour in Income & Expenditure (Step 3) is ₹0.`, fix: "If employees are paid, add the wage expense in Step 3. If they're unpaid family members, use Family Labour instead and consider setting No. of Employees to 0." });
+
+    if (num(tl.assetLife) > 0 && num(tl.assetLife) * 12 < num(loanF.tenureMonths))
+      list.push({ tone: "warn", title: "Repayment period exceeds the asset's useful life", detail: `Estimated Life of Asset is ${tl.assetLife} years (${num(tl.assetLife) * 12} months), but the Repayment Period requested is ${loanF.tenureMonths} months.`, fix: "Shorten the repayment period to within the asset's useful life, or double-check the asset life estimate in Step 2 (F3) — banks generally avoid financing beyond an asset's productive life." });
+
+    if (k1.existingHhLoan === "No" && (num(credit.shgLoanOutstanding) > 0 || num(credit.bankLoanOutstanding) > 0 || num(credit.informalLoan) > 0))
+      list.push({ tone: "warn", title: "\"No existing household loan\" contradicts Section E", detail: "Household Profile (Step 5, K1) says there's no existing household loan, but Section E (Step 2) shows an outstanding SHG, Bank, and/or Informal loan.", fix: "Update K1 to 'Yes' if these loans are genuinely outstanding, or correct Section E if they've already been repaid." });
+
+    if (num(k1.earningMembers) > num(k1.totalMembers) && num(k1.totalMembers) > 0)
+      list.push({ tone: "danger", title: "Earning members exceed total family members", detail: `Household Profile shows ${k1.earningMembers} earning members out of ${k1.totalMembers} total family members.`, fix: "Check Total Family Members and Earning Members in Step 5 (K1) — earning members can't exceed the total." });
+
+    if (enterprise.startDate && new Date(enterprise.startDate) > new Date())
+      list.push({ tone: "danger", title: "Business Start Date is in the future", detail: `Business Start Date is set to ${enterprise.startDate}.`, fix: "Correct the Business Start Date in Step 2 — it should be a date in the past." });
+
+    if (num(credit.loansLast3Yrs) === 0 && num(credit.lastLoanAmount) > 0)
+      list.push({ tone: "warn", title: "No SHG loans in last 3 years, but a last loan amount is entered", detail: `No. of Loans from SHG (Last 3 Yrs) is 0, but Amount of Last SHG Loan is ${inr(num(credit.lastLoanAmount))}.`, fix: "Check Section E (Step 2) — if there really were no loans in the last 3 years, the last loan amount should likely be blank or from an earlier period." });
+
+    if (identity.dob) {
+      const ageYears = (new Date() - new Date(identity.dob)) / (1000 * 60 * 60 * 24 * 365.25);
+      if (ageYears > 0 && num(enterprise.experience) > ageYears - 12) {
+        list.push({ tone: "warn", title: "Business experience implies starting at an implausibly young age", detail: `Member's age is about ${Math.floor(ageYears)} years, but Business Experience of ${enterprise.experience} years implies the business started around age ${Math.round(ageYears - num(enterprise.experience))}.`, fix: "Check Date of Birth and Business Experience in Steps 1 and 2 — one of them is likely incorrect." });
+      }
+    }
+
+    if (num(credit.shgLoanOutstanding) > 0 && calc.interestShgFinal === 0)
+      list.push({ tone: "danger", title: "SHG Loan outstanding but no interest entered", detail: `SHG Loan Outstanding is ${inr(num(credit.shgLoanOutstanding))}, but Interest Paid to SHG in Step 3 (P&L) is blank/0.`, fix: "Fill the actual interest paid from the SHG passbook in Step 3 — this is a required manual entry, since it should reflect the real amount paid, not an estimate." });
+
+    if (num(credit.bankLoanOutstanding) > 0 && calc.interestBankFinal === 0)
+      list.push({ tone: "danger", title: "Bank Loan outstanding but no interest entered", detail: `Bank Loan Outstanding is ${inr(num(credit.bankLoanOutstanding))}, but Interest Paid on Bank Loan in Step 3 (P&L) is blank/0.`, fix: "Fill the actual interest paid from the bank passbook/statement in Step 3 — this is a required manual entry." });
+
+    if (num(credit.informalLoan) > 0 && calc.interestInformalFinal === 0)
+      list.push({ tone: "danger", title: "Informal Loan outstanding but no interest entered", detail: `Informal Loan is ${inr(num(credit.informalLoan))}, but Interest Paid on Informal Loan in Step 3 (P&L) is blank/0.`, fix: "Fill the actual interest amount paid in Step 3, if any is charged on this loan." });
+
+    if (num(h3.clBankLoanST) > 0 && calc.interestOtherBankFinal === 0)
+      list.push({ tone: "danger", title: "Other Bank Loan/OD outstanding (Balance Sheet) but no interest entered", detail: `Other Bank Loan/OD Outstanding in the Balance Sheet (Step 3) is ${inr(num(h3.clBankLoanST))}, but its Interest Paid in the P&L is blank/0.`, fix: "Fill the actual interest paid from the passbook for this loan in Step 3." });
+
+    if (calc.totalFA > 0 && num(h2.depreciation) === 0)
+      list.push({ tone: "warn", title: "Fixed assets present but zero depreciation charged", detail: `Total Fixed Assets in the Balance Sheet is ${inr(calc.totalFA)}, but Depreciation in Income & Expenditure (Step 3) is ₹0.`, fix: "Fixed assets like machinery, furniture, or vehicles normally lose value over time — add an estimated depreciation expense in Step 3, or confirm if these assets are genuinely non-depreciating (e.g. land)." });
+
+    if (calc.cogs > calc.totalSales && calc.totalSales > 0)
+      list.push({ tone: "warn", title: "Cost of Goods Sold exceeds Sales", detail: `COGS is ${inr(calc.cogs)} against Sales of ${inr(calc.totalSales)}.`, fix: "Re-check Opening Stock, Purchases, and Closing Stock (Balance Sheet) figures in Step 3 — one of these is likely overstated or understated." });
+
+    if (calc.cogs < 0)
+      list.push({ tone: "danger", title: "Cost of Goods Sold is negative", detail: `COGS works out to ${inr(calc.cogs)} — Closing Stock (${inr(calc.closingStock)}) exceeds Opening Stock (${inr(num(openingStock))}) plus Purchases (${inr(calc.totalPurchases)}) combined.`, fix: "Re-check Opening Stock and the Working Capital Cycle (Step 2, F2) that drives Closing Stock — the stock holding period may be set too high relative to actual Purchases." });
+
+    if (calc.bsMismatchY2Flag)
+      list.push({ tone: "warn", title: "Year 2 Projected Balance Sheet does not tally", detail: `Projected Total Assets (${inr(calc.totalAssetsY2)}) differ from Capital + Liabilities (${inr(calc.totalLiabilitiesY2)}) by ${inr(Math.abs(calc.bsMismatchY2))}. Unlike the Last Year Actual sheet, Year 2 Capital is rolled forward (Opening Capital + Net Profit − Drawings) rather than plugged, so a real gap can show up.`, fix: "This is expected in a simplified 1-year projection — the new asset purchase and margin money aren't tracked through a full cash-flow statement. Treat the Year 2 sheet as an estimate; it does not affect the Last Year Actual sheet, which still tallies exactly." });
+
+    if (calc.netProfit < 0)
+      list.push({ tone: "danger", title: "Business is loss-making", detail: `Net loss of ${inr(Math.abs(calc.netProfit))} for the year.`, fix: "Review expenditure heads for overstatement, or hold off on this loan until margins improve." });
+
+    if (calc.monthlyHouseholdSurplus < 0)
+      list.push({ tone: "warn", title: "Household surplus is negative", detail: `Shortfall of ${inr(Math.abs(calc.monthlyHouseholdSurplus))}/month before any new loan.`, fix: "Reduce discretionary household expenses in Step 5, or confirm all income sources are captured." });
+
+    if (calc.dscr > 0 && calc.dscr < 1.5)
+      list.push({ tone: "warn", title: "DSCR below the recommended threshold of 1.5", detail: `Current DSCR is ${calc.dscr.toFixed(2)}.`, fix: "Consider a longer tenure or a smaller loan amount to raise DSCR to 1.5 or above — this is what the app uses to decide the recommendation." });
+
+    if (calc.foir > 50)
+      list.push({ tone: "warn", title: "FOIR above the 50% banking norm", detail: `Current FOIR is ${pct(calc.foir)}.`, fix: "Reduce the loan amount or extend tenure to bring EMI obligations below 50% of income." });
+
+    if (calc.tlAmount > calc.maxEligibleLoan && calc.maxEligibleLoan > 0)
+      list.push({ tone: "danger", title: "Term Loan amount exceeds EMI eligibility", detail: `Term Loan requested ${inr(calc.tlAmount)} vs eligible ${inr(calc.maxEligibleLoan)} (based on repayment capacity).`, fix: `Reduce the Term Loan to ${inr(calc.maxEligibleLoan)}, increase own contribution, or extend the repayment period.` });
+
+    if (calc.minTenureMonths === null && calc.tlAmount > 0)
+      list.push({ tone: "danger", title: "Term Loan may not be repayable at any tenure", detail: "Safe EMI capacity is too low to ever cover interest on the requested Term Loan principal.", fix: "Reduce the Term Loan amount substantially, or grow business/household income before proceeding." });
+
+    if (num(tl.quotedPrice) > 0 && calc.tlAmount >= num(tl.quotedPrice) * 0.98)
+      list.push({ tone: "warn", title: "Term Loan amount looks like the full asset cost", detail: `Term Loan requested ${inr(calc.tlAmount)} is almost equal to the asset cost of ${inr(num(tl.quotedPrice))}.`, fix: `Margin money (currently set at ${num(tl.marginPercent)}%) should come from the applicant. Term Loan should be Asset Cost − Margin ≈ ${inr(num(tl.quotedPrice) * (1 - num(tl.marginPercent) / 100))}, not the full cost.` });
+
+    if (num(wc.totalWcRequired) > 0 && calc.wcLoanAmount >= num(wc.totalWcRequired) * 0.98)
+      list.push({ tone: "warn", title: "Working Capital loan looks like the full requirement", detail: `WC loan requested ${inr(calc.wcLoanAmount)} is almost equal to the WC requirement of ${inr(num(wc.totalWcRequired))}.`, fix: `Margin money (currently set at ${num(wc.marginPercent)}%) should come from the applicant. WC Loan should be Requirement − Margin ≈ ${inr(num(wc.totalWcRequired) * (1 - num(wc.marginPercent) / 100))}, not the full amount.` });
+
+    const wcEligible = Math.max(calc.tandonMethod2Mpbf, calc.turnoverBankFinance);
+    if (calc.wcLoanAmount > wcEligible && wcEligible > 0)
+      list.push({ tone: "warn", title: "Working capital request exceeds assessed eligibility", detail: `Requested ${inr(calc.wcLoanAmount)} vs the higher of Tandon Method II (${inr(calc.tandonMethod2Mpbf)}) and Turnover Method (${inr(calc.turnoverBankFinance)}).`, fix: "Reduce the working capital loan amount to align with the bank assessment methods shown in Step 3, or provide justification for the higher requirement." });
+
+    return list;
+  }, [calc, identity, documents, wc, tl, enterprise, h2, h3, k1]);
+
+  const contextSummary = `Step: ${STEPS[step]}. SHG: ${identity.shgName || "—"}. Enterprise: ${enterprise.enterpriseName || "—"}. Annual sales: ${inr(calc.totalSales)}. Net profit: ${inr(calc.netProfit)}. Term Loan requested: ${inr(calc.tlAmount)}. Total loan requested (WC+TL): ${inr(calc.totalLoanRequested)}. Max eligible Term Loan: ${inr(calc.maxEligibleLoan)}. DSCR: ${calc.dscr.toFixed(2)}. FOIR: ${pct(calc.foir)}. Recommendation: ${calc.recommendation}. Open issues: ${issues.length}.`;
+
+  return (
+    <div className="min-h-screen bg-stone-50 text-emerald-900" style={{ fontFamily: "'IBM Plex Sans', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+        .serif { font-family: 'Source Serif 4', serif; }
+        .mono { font-family: 'IBM Plex Mono', monospace; }
+        @media print {
+          .no-print { display: none !important; }
+          .print-area { box-shadow: none !important; }
+          .fs-print-fix { position: static !important; inset: auto !important; max-height: none !important; height: auto !important; overflow: visible !important; background: none !important; display: block !important; }
+        }
+      `}</style>
+
+      <div className="bg-emerald-900 text-stone-50 px-5 py-4 no-print">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Landmark size={20} className="text-amber-400" />
+            <h1 className="serif text-lg font-bold tracking-wide">IELA Credit Advisor</h1>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => {
+                setBpmOpen(true);
+                loadSubmissions();
+              }}
+              className="p-2 rounded-md hover:bg-emerald-800"
+              aria-label="BPM Submissions"
+            >
+              <Users size={19} />
+            </button>
+            <button onClick={() => setFsOpen(true)} className="p-2 rounded-md hover:bg-emerald-800" aria-label="Financial Statements for Bank">
+              <FileText size={19} />
+            </button>
+            <button onClick={() => setClafOpen(true)} className="p-2 rounded-md hover:bg-emerald-800" aria-label="Common Loan Application Form">
+              <Landmark size={19} />
+            </button>
+            <button onClick={() => setDiagOpen(true)} className="relative p-2 rounded-md hover:bg-emerald-800" aria-label="Health Check">
+              <ClipboardList size={19} />
+              {issues.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 bg-amber-600 text-xs font-bold rounded-full w-4 h-4 flex items-center justify-center">
+                  {issues.length}
+                </span>
+              )}
+            </button>
+            <button onClick={() => setChatOpen(true)} className="p-2 rounded-md hover:bg-emerald-800" aria-label="Chat">
+              <MessageCircle size={19} />
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-emerald-100 mt-0.5">DAY-NRLM Annexure III — Enterprise Loan Business Analysis / उद्यम ऋण व्यवसाय विश्लेषण</p>
+        <p className="text-xs text-amber-300 mt-0.5 font-medium">Developed by Anil Sharma, former General Manager, Central Bank of India · v{APP_VERSION}</p>
+        <p className="text-xs text-red-300 mt-1">■ Red text/values = calculated automatically — you don't need to type these yourself. / लाल रंग का पाठ स्वतः गणना होता है, इसे स्वयं भरने की आवश्यकता नहीं।</p>
+      </div>
+
+      <div className="flex overflow-x-auto no-print border-b border-stone-300 bg-stone-100">
+        {STEPS.map((s, i) => (
+          <button
+            key={s}
+            onClick={() => setStep(i)}
+            className={`flex-1 text-center px-2 py-3 text-xs font-semibold border-b-2 transition-colors ${
+              i === step ? "border-amber-600 text-emerald-900" : i < step ? "border-green-700 text-green-700" : "border-transparent text-stone-400"
+            }`}
+          >
+            <span className="mono block text-xs mb-0.5">{String(i + 1).padStart(2, "0")}</span>
+            {s}
+          </button>
+        ))}
+      </div>
+
+      <div className="max-w-md mx-auto p-4 pb-40">
+        {step === 0 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">A/B. SHG & Member Identification / सदस्य पहचान</h2>
+            <div className="flex gap-2 flex-wrap mb-3">
+              <button onClick={loadSampleData} className="text-xs px-2 py-1 rounded-full border border-amber-600 text-amber-700 font-semibold whitespace-nowrap">
+                Load Sample Data
+              </button>
+              <button onClick={downloadDemoData} className="text-xs px-2 py-1 rounded-full border border-amber-600 text-amber-700 font-semibold whitespace-nowrap">
+                Download Demo Data (to study) / डेमो डेटा डाउनलोड करें
+              </button>
+              <button onClick={exportData} className="text-xs px-2 py-1 rounded-full border border-emerald-900 text-emerald-900 font-semibold whitespace-nowrap">
+                Export Data / डेटा निर्यात करें
+              </button>
+              <label className="text-xs px-2 py-1 rounded-full border border-emerald-900 text-emerald-900 font-semibold whitespace-nowrap cursor-pointer">
+                Import Data / डेटा आयात करें
+                <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => e.target.files[0] && importData(e.target.files[0])} />
+              </label>
+              <button onClick={() => setDiagOpen(true)} className="text-xs px-2 py-1 rounded-full border border-teal-700 text-teal-700 font-semibold whitespace-nowrap">
+                Health Check / स्वास्थ्य जांच {issues.length > 0 ? `(${issues.length})` : ""}
+              </button>
+              <button onClick={() => setFsOpen(true)} className="text-xs px-2 py-1 rounded-full border border-emerald-900 text-emerald-900 font-semibold whitespace-nowrap">
+                Financial Statements for Bank / बैंक हेतु वित्तीय विवरण
+              </button>
+              <button onClick={() => setClafOpen(true)} className="text-xs px-2 py-1 rounded-full border border-amber-600 text-amber-700 font-semibold whitespace-nowrap">
+                Common Loan Application / ऋण आवेदन पत्र
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm("Delete ALL data in this app? This cannot be undone. / क्या सभी डेटा हटाना है? इसे वापस नहीं लाया जा सकता।")) deleteAllData();
+                }}
+                className="text-xs px-2 py-1 rounded-full border border-red-700 text-red-700 font-semibold whitespace-nowrap"
+              >
+                Delete All Data / सभी डेटा हटाएं
+              </button>
+            </div>
+            {restoredFromAutosave && (
+              <Banner tone="ok">Your previous data was automatically restored from this device. / आपका पिछला डेटा इस डिवाइस से स्वतः पुनर्स्थापित हो गया।</Banner>
+            )}
+            {importOk && <Banner tone="ok">Data imported successfully — check each step to confirm. / डेटा सफलतापूर्वक आयात हुआ।</Banner>}
+            {importError && <Banner tone="danger">{importError}</Banner>}
+            <p className="text-sm text-stone-600 mb-3">
+              ★ = mandatory / अनिवार्य · Your entries are saved automatically on this device and remain even if you close the app. "Download Demo Data" saves a study copy without touching your current work. Before starting a different member's application, tap "Delete All Data" to clear everything first. / "Download Demo Data" आपके वर्तमान कार्य को प्रभावित किए बिना अध्ययन प्रति सहेजता है। किसी अन्य सदस्य का आवेदन शुरू करने से पहले "Delete All Data" दबाएं।
+            </p>
+            <SubHeading>A. SHG Details / एसएचजी विवरण</SubHeading>
+            <FieldGrid fields={SHG_FIELDS} obj={identity} setObj={setIdentity} />
+            <SubHeading>B. Member Identification / सदस्य पहचान</SubHeading>
+            <FieldGrid fields={MEMBER_FIELDS} obj={identity} setObj={setIdentity} />
+
+            <SubHeading>C. Documents Checklist / दस्तावेज़ सूची</SubHeading>
+            <Card>
+              {DOCUMENTS.map((d) => (
+                <div key={d.k} className="py-2 border-b border-stone-200 last:border-0">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm">{d.l}{d.mandatory && <span className="text-red-700"> ★</span>}</span>
+                    <select
+                      value={documents[d.k].status}
+                      onChange={(e) => setDocuments({ ...documents, [d.k]: { ...documents[d.k], status: e.target.value } })}
+                      className="text-xs border border-stone-400 rounded-md px-1.5 py-1 bg-white"
+                    >
+                      {["Pending", "Collected", "Not Applicable"].map((o) => <option key={o}>{o}</option>)}
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </Card>
+          </section>
+        )}
+
+        {step === 1 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">D/E/F. Enterprise & Loan</h2>
+            <SubHeading>D. Enterprise Information / उद्यम जानकारी</SubHeading>
+            <FieldGrid fields={ENTERPRISE_FIELDS} obj={enterprise} setObj={setEnterprise} />
+
+            <SubHeading>E. Member Credit History with SHG & Banks / एसएचजी व बैंक ऋण इतिहास</SubHeading>
+            <FieldGrid fields={CREDIT_HISTORY_FIELDS} obj={credit} setObj={setCredit} />
+
+            <SubHeading>F2. Working Capital Details / कार्यशील पूंजी विवरण (केवल WC ऋण हेतु)</SubHeading>
+            <FieldGrid fields={F2_FIELDS} obj={wc} setObj={setWc} />
+            <Field label="Working Capital Limit Required / आवश्यक कार्यशील पूंजी सीमा" mandatory>
+              <NumInput value={wc.wcLoanAmount} onChange={(v) => setWc({ ...wc, wcLoanAmount: v })} />
+            </Field>
+            <Field label="Margin % (edit if the bank requires a different margin — default 10%) / मार्जिन % (बैंक द्वारा अलग मार्जिन की आवश्यकता होने पर बदलें)">
+              <NumInput prefix="%" value={wc.marginPercent} onChange={(v) => setWc({ ...wc, marginPercent: v })} />
+            </Field>
+            <Card>
+              <Row label="Margin Amount (auto)" value={inr(num(wc.totalWcRequired) - num(wc.wcLoanAmount))} auto last />
+            </Card>
+            <Field label="Cost of Material Purchased (auto = Limit ÷ (1 − Margin%), so Cost − Margin = Limit above)" auto>
+              <NumInput value={wc.totalWcRequired} onChange={(v) => setWc({ ...wc, totalWcRequired: v })} />
+            </Field>
+            <Card title="Auto-split of the cycle above (used in Step 3 Balance Sheet)">
+              {calc.rawMaterialDays > 0 && <Row label="Raw Material Holding" value={`${calc.rawMaterialDays} days`} auto />}
+              <Row label={calc.rawMaterialDays > 0 ? "+ Stock Holding (Finished Goods)" : "Stock Holding"} value={`${calc.stockHoldingDays} days`} auto />
+              <Row label="+ Debtors" value={`${calc.debtorsDays} days`} auto />
+              <Row label="− Suppliers' Credit" value={`${calc.suppliersDays} days`} auto />
+              <Row label="= Net Working Capital Cycle" value={`${calc.rawMaterialDays + calc.stockHoldingDays + calc.debtorsDays - calc.suppliersDays} days`} bold last auto />
+            </Card>
+
+            <SubHeading>F3. Term Loan Details / टर्म लोन विवरण (केवल TL ऋण हेतु)</SubHeading>
+            <FieldGrid fields={F3_FIELDS} obj={tl} setObj={setTl} />
+            <Field label="Quoted Price of Asset / परिसंपत्ति का उद्धृत मूल्य" mandatory>
+              <NumInput value={tl.quotedPrice} onChange={(v) => setTl({ ...tl, quotedPrice: v })} />
+            </Field>
+            <Field label="Margin % (edit if the bank requires a different margin — default 10%) / मार्जिन % (बैंक द्वारा अलग मार्जिन की आवश्यकता होने पर बदलें)">
+              <NumInput prefix="%" value={tl.marginPercent} onChange={(v) => setTl({ ...tl, marginPercent: v })} />
+            </Field>
+            <Card>
+              <Row label="Margin Amount (auto)" value={inr(num(tl.quotedPrice) - num(tl.tlAmount))} auto last />
+            </Card>
+            <Field label="Term Loan Amount Requested = Quoted Price − Margin (auto-suggested, override if needed) / अनुरोधित टर्म लोन राशि" auto>
+              <NumInput value={tl.tlAmount} onChange={(v) => setTl({ ...tl, tlAmount: v })} />
+            </Field>
+            <Field label="Repayment Period Requested (Months, EMI-paying period — EXCLUDING moratorium above) / अनुरोधित पुनर्भुगतान अवधि (केवल ईएमआई अवधि, अधिस्थगन को छोड़कर)"><NumInput prefix="#" value={loanF.tenureMonths} onChange={(v) => setLoanF({ ...loanF, tenureMonths: v })} /></Field>
+            <Field label="Interest Rate Informed to Applicant (% p.a.) / आवेदक को बताई गई ब्याज दर (% वार्षिक)"><NumInput prefix="%" value={loanF.interestRate} onChange={(v) => setLoanF({ ...loanF, interestRate: v })} /></Field>
+            <Field label="Proposed Monthly EMI (auto-suggested from PMT on Term Loan only, override if needed) / प्रस्तावित मासिक ईएमआई (केवल टर्म लोन पर, स्वतः सुझाई गई)" auto>
+              <NumInput value={loanF.proposedEmi} onChange={(v) => setLoanF({ ...loanF, proposedEmi: v })} />
+            </Field>
+            <Card>
+              <Row label="Moratorium (payment-free)" value={`${calc.moratoriumMonths} months`} />
+              <Row label="+ Repayment Period (EMI-paying)" value={`${num(loanF.tenureMonths)} months`} />
+              <Row label="= Total Loan Period, start to final EMI" value={`${calc.moratoriumMonths + num(loanF.tenureMonths)} months`} bold last auto />
+            </Card>
+            <p className="text-xs text-stone-600 mb-3">EMI is calculated on the Term Loan amount only, over the Repayment Period (after any moratorium) — Working Capital is a revolving facility without a fixed EMI, assessed separately via the Tandon/Turnover methods below. / ईएमआई केवल टर्म लोन पर, पुनर्भुगतान अवधि (अधिस्थगन के बाद) पर गणना होती है।</p>
+
+            <SubHeading>F1. Total Project Cost & Loan Summary / कुल परियोजना लागत व ऋण सारांश</SubHeading>
+            <Field label="Source of Margin Money / मार्जिन मनी का स्रोत">
+              <SelectInput value={loanF.marginSource} onChange={(v) => setLoanF({ ...loanF, marginSource: v })} opts={["Bank Savings Account", "SHG Savings", "Savings in Business", "Other"]} />
+            </Field>
+            <Card title="Auto-calculated from F2 + F3 above">
+              <Row label="Working Capital Requirement (F2)" value={inr(num(wc.totalWcRequired))} />
+              <Row label="+ Term Loan Asset Cost (F3)" value={inr(num(tl.quotedPrice))} />
+              <Row label="= Total Project Cost" value={inr(calc.totalProjectCost)} bold auto />
+              <Row label="Working Capital Loan Amount (F2)" value={inr(calc.wcLoanAmount)} />
+              <Row label="+ Term Loan Amount (F3)" value={inr(calc.tlAmount)} />
+              <Row label="= Total Loan Requested" value={inr(calc.totalLoanRequested)} bold auto />
+              <Row label="Margin Money (Total Project Cost − Total Loan)" value={inr(calc.marginMoneyDerived)} last auto />
+            </Card>
+          </section>
+        )}
+
+        {step === 2 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">H. Financial Statement</h2>
+
+            <SubHeading>Opening Stock / प्रारंभिक स्टॉक</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">
+              Trading Account order: Opening Stock + Purchases − Closing Stock = COGS. Enter Opening Stock here, before Purchases below. Closing Stock is auto-linked later from the Balance Sheet (Raw Material + Finished Goods Stock) — no need to enter it twice.
+            </p>
+            <Field label="Opening Stock (value of stock at start of year)" help="Value of unsold raw material/finished goods stock you had at the beginning of the year. / वर्ष की शुरुआत में बचे हुए कच्चे माल/तैयार माल का मूल्य।">
+              <NumInput value={openingStock} onChange={setOpeningStock} />
+            </Field>
+
+            <SubHeading>H1. Sales & Purchases / बिक्री व खरीद – पिछले 12 महीने</SubHeading>
+            {["high", "low", "avg"].map((key) => {
+              const row = calc.rows.find((r) => r.key === key);
+              const periodLabel = key === "high" ? "High" : key === "low" ? "Low" : "Average";
+              return (
+                <div key={key} className="bg-white rounded-lg border border-stone-300 p-3 mb-3">
+                  <p className="text-xs font-semibold text-stone-500 uppercase mb-2">
+                    {key === "high" ? "High Sales Period" : key === "low" ? "Low Sales Period" : "Average Sales Period"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="No. of Months"><NumInput prefix="#" value={h1[key].months} onChange={(v) => setH1({ ...h1, [key]: { ...h1[key], months: v } })} /></Field>
+                    <Field label="Daily Sale (fill this, or leave blank and fill monthly instead)">
+                      <NumInput value={h1[key].dailySale} onChange={(v) => setH1({ ...h1, [key]: { ...h1[key], dailySale: v } })} />
+                    </Field>
+                    {h1[key].dailySale !== "" ? (
+                      <Field label={`Avg Monthly ${periodLabel} Sale`} auto>
+                        <div className="mt-1 px-3 py-2 rounded-md bg-red-50 text-red-700 font-mono text-sm">{inr(row.avgMonthlySale)}</div>
+                      </Field>
+                    ) : (
+                      <Field label={`Avg Monthly ${periodLabel} Sale (direct entry, since Daily Sale is blank)`}>
+                        <NumInput value={h1[key].avgMonthlySaleManual} onChange={(v) => setH1({ ...h1, [key]: { ...h1[key], avgMonthlySaleManual: v } })} />
+                      </Field>
+                    )}
+                    <Field label="Profit Margin %" mandatory><NumInput prefix="%" value={h1[key].margin} onChange={(v) => setH1({ ...h1, [key]: { ...h1[key], margin: v } })} /></Field>
+                    <Field label="Avg Monthly Other Income"><NumInput value={h1[key].otherInc} onChange={(v) => setH1({ ...h1, [key]: { ...h1[key], otherInc: v } })} /></Field>
+                  </div>
+                </div>
+              );
+            })}
+            {monthsTotal !== 12 && (
+              <Banner tone="danger">
+                Months must add up to 12 — currently {monthsTotal} ({monthsDiff > 0 ? `${monthsDiff} short` : `${Math.abs(monthsDiff)} too many`}). You cannot continue to the next step until this is fixed. / महीनों का योग 12 होना चाहिए।
+              </Banner>
+            )}
+            <Card title="H1 Totals (auto)">
+              <Row label="Avg Monthly Sale (blended, all periods)" value={inr(calc.avgMonthlySaleTotal)} auto />
+              <Row label="Total Sales (12 months)" value={inr(calc.totalSales)} auto />
+              <Row label="Blended Profit Margin %" value={pct(calc.blendedMargin)} auto />
+              <Row label="Total Purchases" value={inr(calc.totalPurchases)} auto />
+              <Row label="Total Other Income" value={inr(calc.totalOtherIncome)} auto last />
+            </Card>
+
+            <SubHeading>Trading Account: Gross Profit / व्यापार खाता: सकल लाभ</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">
+              Cost of Goods Sold (COGS) = Opening Stock + Purchases − Closing Stock. This gives a more accurate Gross Profit than Sales − Purchases alone, since it accounts for unsold stock.
+            </p>
+            <Card>
+              <Row label="Opening Stock" value={inr(num(openingStock))} />
+              <Row label="+ Purchases (from H1)" value={inr(calc.totalPurchases)} auto />
+              <Row label="− Closing Stock (auto, from Balance Sheet below)" value={inr(calc.closingStock)} auto />
+              <Row label="= Cost of Goods Sold (COGS)" value={inr(calc.cogs)} bold auto />
+              <Row label="Gross Profit (Sales − COGS)" value={inr(calc.grossProfit)} auto />
+              <Row label="Gross Margin %" value={pct(calc.grossMargin)} bold last auto />
+            </Card>
+            {calc.cogs > calc.totalSales && calc.totalSales > 0 && (
+              <Banner tone="warn">Cost of Goods Sold is higher than Sales — check Opening Stock, Purchases, and Closing Stock figures.</Banner>
+            )}
+
+            <SubHeading>H2. Income & Expenditure / आय व व्यय विवरण (वार्षिक)</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">Total Purchases and Total Sales are auto-linked from H1.</p>
+            <NumList fields={H2_EXPENDITURE_FIELDS} obj={h2} setObj={setH2} />
+
+            <Banner tone="warn">
+              Please fill the actual interest paid on each outstanding loan below, from the passbook/statement — this is a required manual entry, not auto-calculated, since the real figure depends on the balance through the year, not just the year-end outstanding amount. / कृपया प्रत्येक बकाया ऋण पर वास्तविक भुगतान किया गया ब्याज पासबुक से भरें — यह आवश्यक मैनुअल प्रविष्टि है, स्वतः गणना नहीं होती।
+            </Banner>
+            {num(credit.shgLoanOutstanding) > 0 && (
+              <>
+                <Field label="Interest Paid to SHG (from passbook)" mandatory>
+                  <NumInput value={h2.interestShgOverride} onChange={(v) => setH2({ ...h2, interestShgOverride: v })} />
+                </Field>
+                <p className="text-xs text-stone-600 -mt-2 mb-3">Rough reference only (Outstanding × Rate): {inr(calc.interestShgAuto)} — this is not used automatically; please enter the actual figure above.</p>
+              </>
+            )}
+            {num(credit.bankLoanOutstanding) > 0 && (
+              <>
+                <Field label="Interest Paid on Bank Loan (from passbook/statement)" mandatory>
+                  <NumInput value={h2.interestBankOverride} onChange={(v) => setH2({ ...h2, interestBankOverride: v })} />
+                </Field>
+                <p className="text-xs text-stone-600 -mt-2 mb-3">Rough reference only (Outstanding × Rate): {inr(calc.interestBankAuto)} — this is not used automatically; please enter the actual figure above.</p>
+              </>
+            )}
+            {num(credit.informalLoan) > 0 && (
+              <>
+                <Field label="Interest Paid on Informal Loan (if any is charged)" mandatory>
+                  <NumInput value={h2.interestInformalOverride} onChange={(v) => setH2({ ...h2, interestInformalOverride: v })} />
+                </Field>
+                <p className="text-xs text-stone-600 -mt-2 mb-3">Rough reference only (Outstanding × Rate): {inr(calc.interestInformalAuto)} — this is not used automatically; please enter the actual figure above.</p>
+              </>
+            )}
+            {num(h3.clBankLoanST) > 0 && (
+              <>
+                <Field label="Interest Paid on Other Bank Loan/OD (Balance Sheet, from passbook)" mandatory>
+                  <NumInput value={h2.interestOtherBankOverride} onChange={(v) => setH2({ ...h2, interestOtherBankOverride: v })} />
+                </Field>
+                <p className="text-xs text-stone-600 -mt-2 mb-3">Rough reference only (Outstanding × Rate): {inr(calc.interestOtherBankAuto)} — this is not used automatically; please enter the actual figure above.</p>
+              </>
+            )}
+            <Field label="Government Subsidy / Grant Received"><NumInput value={govtSubsidy} onChange={setGovtSubsidy} /></Field>
+            {num(h2.wages) + num(h2.familyLabour) > calc.totalSales && calc.totalSales > 0 && (
+              <Banner tone="warn">Some expenditure heads look high relative to sales — please double check.</Banner>
+            )}
+            <Card>
+              <Row label="Total Expenditure (A)" value={inr(calc.totalExpenditure)} auto />
+              <Row label="Total Income (B)" value={inr(calc.totalIncome)} auto />
+              <Row label="Net Profit / (Loss) [B − A]" value={inr(calc.netProfit)} bold last auto />
+            </Card>
+            {calc.netProfit < 0 && <Banner tone="danger">This shows a net loss for the year — repayment capacity will be weak.</Banner>}
+
+            <SubHeading>H3. Balance Sheet / तुलन पत्र</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">
+              {calc.rawMaterialDays > 0 ? "Raw Materials, Stock, Debtors, and Credit from Suppliers are" : "Stock, Debtors, and Credit from Suppliers are"} auto-calculated from the Total Working Capital Cycle entered in F2 (Step 2), split by Type of Enterprise: {calc.rawMaterialDays > 0 ? "Raw Material + Stock + Debtors − Suppliers' Credit" : "Stock + Debtors − Suppliers' Credit"} = your total ({calc.rawMaterialDays + calc.stockHoldingDays + calc.debtorsDays - calc.suppliersDays} days currently: {calc.rawMaterialDays > 0 ? `Raw Material ${calc.rawMaterialDays}d + ` : ""}Stock {calc.stockHoldingDays}d + Debtors {calc.debtorsDays}d − Suppliers {calc.suppliersDays}d). Adjust the total cycle in Step 2, or the Type of Enterprise, if this doesn't match reality. / स्टॉक, देनदार व आपूर्तिकर्ता उधार, F2 में दिए गए कुल चक्र व उद्यम प्रकार से स्वतः गणना होते हैं।
+            </p>
+            <p className="text-xs font-semibold text-stone-500 mb-1">A. Current Liabilities</p>
+            <NumList
+              fields={CL_FIELDS}
+              obj={h3}
+              setObj={setH3}
+              extraRows={[
+                { label: "SHG Loan Outstanding (auto, from Section E)", value: inr(num(credit.shgLoanOutstanding)) },
+                { label: "Informal Loan (auto, from Section E)", value: inr(num(credit.informalLoan)) },
+                { label: `Credit from Suppliers (auto, ${calc.suppliersDays} days)`, value: inr(calc.creditorsAuto) },
+              ]}
+            />
+            {num(h3.clBankLoanST) > 0 && (
+              <Field label="Interest Rate on Other Bank Loan/OD above (% p.a.) — needed so interest gets charged in the P&L" mandatory>
+                <NumInput prefix="%" value={h3.clBankLoanSTRate} onChange={(v) => setH3({ ...h3, clBankLoanSTRate: v })} />
+              </Field>
+            )}
+
+            <p className="text-xs font-semibold text-stone-500 mb-1 mt-3">B. Long-Term Liabilities</p>
+            <NumList
+              fields={LTL_FIELDS}
+              obj={h3}
+              setObj={setH3}
+              extraRows={[{ label: "Bank Term Loan Outstanding (auto, from Section E)", value: inr(num(credit.bankLoanOutstanding)) }]}
+            />
+
+            <p className="text-xs font-semibold text-stone-500 mb-1 mt-3">A. Current Assets</p>
+            <NumList
+              fields={CA_FIELDS}
+              obj={h3}
+              setObj={setH3}
+              extraRows={[
+                { label: "Savings with SHG (auto, from Section E)", value: inr(num(credit.cumulativeShgSavings)) },
+                { label: "Cash in Bank – Own SB A/c (auto, from Section E)", value: inr(num(credit.ownSbSavings)) },
+                { label: "FD / RD with Bank (auto, from Section E)", value: inr(num(credit.fdRd)) },
+                { label: "Other Savings / Investment (auto, from Section E)", value: inr(num(credit.otherSavings)) },
+                ...(calc.rawMaterialDays > 0 ? [{ label: `Raw Materials (auto, ${calc.rawMaterialDays} days)`, value: inr(calc.rawMaterialValueAuto) }] : []),
+                { label: `Value of Stock${calc.rawMaterialDays > 0 ? " / Finished Goods" : ""} (auto, ${calc.stockHoldingDays} days)`, value: inr(calc.stockValueAuto) },
+                { label: `Debtors (auto, ${calc.debtorsDays} days)`, value: inr(calc.debtorsAuto) },
+              ]}
+            />
+
+            <p className="text-xs font-semibold text-stone-500 mb-1 mt-3">B. Fixed Assets</p>
+            <NumList fields={FA_FIELDS} obj={h3} setObj={setH3} />
+
+            <p className="text-xs font-semibold text-stone-500 mb-1 mt-3">C. Other Assets</p>
+            <NumList fields={OA_FIELDS} obj={h3} setObj={setH3} />
+
+            <Field label="Drawings by Owner (memo only — not netted into capital)"><NumInput value={drawings} onChange={setDrawings} /></Field>
+
+            <Card title="Balance Sheet Summary (auto)">
+              <Row label="Total Current Liabilities" value={inr(calc.totalCL)} auto />
+              <Row label="Total Long-Term Liabilities" value={inr(calc.totalLTL)} auto />
+              <Row label="Owner's Capital = Total Assets − Liabilities other than capital" value={inr(calc.ownersCapital)} bold auto />
+              <Row label="TOTAL LIABILITIES" value={inr(calc.totalLiabilities)} auto />
+              <Row label="Total Current Assets" value={inr(calc.totalCA)} auto />
+              <Row label="Total Fixed Assets" value={inr(calc.totalFA)} auto />
+              <Row label="Total Other Assets" value={inr(calc.totalOA)} auto />
+              <Row label="TOTAL ASSETS" value={inr(calc.totalAssets)} bold last auto />
+            </Card>
+            {calc.ownersCapital >= 0 ? (
+              <Banner tone="ok">Owner's Capital works out to {inr(calc.ownersCapital)} — assets comfortably cover liabilities other than capital.</Banner>
+            ) : (
+              <Banner tone="danger">Owner's Capital is negative ({inr(calc.ownersCapital)}) — liabilities other than capital exceed total assets. Re-check entries; this points to technical insolvency.</Banner>
+            )}
+            <p className="text-xs text-stone-600 mb-4">Memo (not part of the capital formula): Net Profit for the year {inr(calc.netProfit)} · Drawings {inr(num(drawings))}.</p>
+
+            <SubHeading>Working Capital Assessment / कार्यशील पूंजी मूल्यांकन</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">Two standard bank methods, computed from the Balance Sheet above.</p>
+
+            <Card title="Tandon Committee Method">
+              <Row label="Current Assets" value={inr(calc.totalCA)} auto />
+              <Row label="Current Liabilities other than bank borrowings" value={inr(calc.clOtherThanBankBorrowings)} auto />
+              <Row label="Working Capital Gap (CA − CL)" value={inr(calc.workingCapitalGap)} last auto />
+            </Card>
+            <Card title="Method I — MPBF = 75% of Working Capital Gap">
+              <Row label="Maximum Permissible Bank Finance (MPBF)" value={inr(calc.tandonMethod1Mpbf)} auto />
+              <Row label="Required Net Working Capital (25%, from long-term sources)" value={inr(calc.tandonMethod1Nwc)} last auto />
+            </Card>
+            <Card title="Method II — MPBF = 75% of CA − CL other than bank borrowings">
+              <Row label="Maximum Permissible Bank Finance (MPBF)" value={inr(calc.tandonMethod2Mpbf)} auto />
+              <Row label="Required Net Working Capital (25% of CA)" value={inr(calc.tandonMethod2Nwc)} last auto />
+            </Card>
+
+            <Card title="Turnover Method (Nayak Committee)">
+              <Field label="Projected Annual Turnover — override" help="Defaults to Year 2 (Projected) Sales from Step 4 — not last year's actual — since repayment happens from future performance. Override if your own turnover estimate differs. / डिफ़ॉल्ट रूप से वर्ष 2 (अनुमानित) बिक्री; पिछले वर्ष की वास्तविक बिक्री नहीं। भिन्न होने पर बदलें।">
+                <NumInput value={projectedTurnoverOverride} onChange={setProjectedTurnoverOverride} />
+              </Field>
+              <p className="text-xs text-stone-600 -mt-2 mb-2">Using: {inr(calc.projectedTurnover)} (Year 2 Projected Sales) unless overridden.</p>
+              <Row label="Working Capital Requirement (25% of turnover)" value={inr(calc.turnoverWcRequirement)} auto />
+              <Row label="Borrower's Margin (5% of turnover)" value={inr(calc.turnoverMargin)} auto />
+              <Row label="Bank Finance (20% of turnover)" value={inr(calc.turnoverBankFinance)} bold last auto />
+            </Card>
+            <Banner tone="warn">
+              Turnover Method typically applies for limits up to ₹5 crore (most SHG enterprise loans); Tandon Method is used for larger working capital limits. Use these figures to set the Working Capital Loan Amount in Step 2 (Enterprise & Loan → F2).
+            </Banner>
+          </section>
+        )}
+
+        {step === 3 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">I. Future Business Projections</h2>
+            <p className="text-sm text-stone-600 mb-4">Current year figures are auto-linked from Financials. Enter growth % for Year 2 & 3.</p>
+            <Card title="Current Year (Actual, auto)">
+              <Row label="Sales" value={inr(calc.totalSales)} auto />
+              <Row label="Purchases / COGS" value={inr(calc.totalPurchases)} auto />
+              <Row label="Operating Expenditure" value={inr(calc.totalExpenditure - calc.totalPurchases)} auto />
+              <Row label="Net Profit / (Loss)" value={inr(calc.netProfitY1)} last auto />
+            </Card>
+            <Field label="Sales Growth % – Year 2"><NumInput prefix="%" value={proj.growthSalesY2} onChange={(v) => setProj({ ...proj, growthSalesY2: v })} /></Field>
+            <Field label="Sales Growth % – Year 3"><NumInput prefix="%" value={proj.growthSalesY3} onChange={(v) => setProj({ ...proj, growthSalesY3: v })} /></Field>
+            <Field label="Operating Expenditure Growth % – Year 2"><NumInput prefix="%" value={proj.growthOpexY2} onChange={(v) => setProj({ ...proj, growthOpexY2: v })} /></Field>
+            <Field label="Operating Expenditure Growth % – Year 3"><NumInput prefix="%" value={proj.growthOpexY3} onChange={(v) => setProj({ ...proj, growthOpexY3: v })} /></Field>
+
+            <Card title="Year 2 (Projected, auto)">
+              <Row label="Sales" value={inr(calc.salesY2)} />
+              <Row label="Purchases / COGS" value={inr(calc.cogsY2)} auto />
+              <Row label="Operating Expenditure" value={inr(calc.opexY2)} auto />
+              <Row label="Net Profit / (Loss)" value={inr(calc.netProfitY2)} last auto />
+            </Card>
+            <Card title="Year 3 (Projected, auto)">
+              <Row label="Sales" value={inr(calc.salesY3)} />
+              <Row label="Purchases / COGS" value={inr(calc.cogsY3)} auto />
+              <Row label="Operating Expenditure" value={inr(calc.opexY3)} auto />
+              <Row label="Net Profit / (Loss)" value={inr(calc.netProfitY3)} last auto />
+            </Card>
+            <Banner tone="warn">
+              The original workbook's Projections and Surplus rows didn't recompute from Year 2/3 inputs — this prototype fixes that so all three years respond to the growth assumptions above.
+            </Banner>
+          </section>
+        )}
+
+        {step === 4 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">K. Household Information</h2>
+            <SubHeading>K1. Household Profile / पारिवारिक प्रोफ़ाइल</SubHeading>
+            <FieldGrid fields={K1_FIELDS} obj={k1} setObj={setK1} />
+
+            <SubHeading>K2. Household Income / पारिवारिक आय (वार्षिक)</SubHeading>
+            <NumList
+              fields={K2_INCOME_FIELDS}
+              obj={hhInc}
+              setObj={setHhInc}
+              extraRow={{ label: "Income from Business (auto-linked to Year 2 Projected Net Profit, not last year's actual)", value: inr(calc.businessProfitLinked) }}
+            />
+
+            <SubHeading>K2. Household Expenditure / पारिवारिक व्यय (वार्षिक)</SubHeading>
+            <NumList
+              fields={K2_EXPENDITURE_FIELDS}
+              obj={hhExp}
+              setObj={setHhExp}
+              extraRows={[
+                { label: "EMI – SHG Loan (auto, from Section E)", value: inr(num(credit.shgEmi) * 12) },
+                { label: "EMI – Bank Loan (auto, from Section E)", value: inr(num(credit.bankLoanEmi) * 12) },
+                { label: "EMI – Informal Loan (auto, from Section E)", value: inr(num(credit.informalLoanEmi) * 12) },
+              ]}
+            />
+
+            <Card title="Household Summary (auto)">
+              <Row label="Total Household Income (A)" value={inr(calc.hhIncomeTotalWithBiz)} auto />
+              <Row label="Total Household Expenditure (B)" value={inr(calc.hhExpTotal)} auto />
+              <Row label="Household Surplus (A − B), annual" value={inr(calc.householdSurplusAnnual)} bold last auto />
+            </Card>
+            {calc.monthlyHouseholdSurplus < 0 && <Banner tone="warn">Household expenses exceed income before any new loan — this will limit eligibility.</Banner>}
+
+            <SubHeading>K3. Loan EMI Repayment Schedule / ऋण ईएमआई अनुसूची (मासिक)</SubHeading>
+            <Card>
+              <Row label="EMI – SHG Loan (auto)" value={inr(calc.existingEmiShg)} auto />
+              <Row label="EMI – Existing Bank Loan (auto)" value={inr(num(credit.bankLoanEmi))} auto />
+              <Row label="EMI – Informal Loan (auto)" value={inr(num(credit.informalLoanEmi))} auto />
+              <Row label="EMI – Proposed New Loan (as declared)" value={inr(num(loanF.proposedEmi))} />
+              <Row label="TOTAL MONTHLY EMI" value={inr(calc.totalMonthlyEmi)} bold auto />
+              <Row label="Net Cash Surplus After All EMIs" value={inr(calc.netCashSurplusAfterAllEmis)} bold last auto />
+            </Card>
+          </section>
+        )}
+
+        {step === 5 && (
+          <section>
+            <h2 className="serif text-xl font-bold mb-1">L. Loan Repayment Feasibility</h2>
+            <SubHeading>L1. Input Data / इनपुट डेटा</SubHeading>
+            <Card>
+              <Row label="Proposed Term Loan Amount (auto, EMI basis)" value={inr(calc.tlAmount)} />
+              <Row label="Moratorium Period (auto, from F3)" value={`${calc.moratoriumMonths} months`} />
+              <Row label="Repayment Period (auto)" value={`${loanF.tenureMonths} months`} />
+              <Row label="Annual Interest Rate (auto)" value={pct(num(loanF.interestRate))} last />
+            </Card>
+            {calc.moratoriumMonths > 0 && (
+              <Banner tone="warn">
+                Interest accrues during the {calc.moratoriumMonths}-month moratorium and is added to the loan — EMI is calculated on {inr(calc.tlPrincipalAfterMoratorium)} (not the original {inr(calc.tlAmount)}), once repayment starts. / अधिस्थगन के दौरान ब्याज जुड़ता है, ईएमआई बढ़ी हुई राशि पर गणना होती है।
+              </Banner>
+            )}
+            <Field label="Monthly Household Income – override" help="Defaults to the Household step's figure; override if needed. / डिफ़ॉल्ट रूप से पारिवारिक चरण का आंकड़ा; आवश्यकता होने पर बदलें।">
+              <NumInput value={emiL1.monthlyHHIncomeOverride} onChange={(v) => setEmiL1({ ...emiL1, monthlyHHIncomeOverride: v })} />
+            </Field>
+            <p className="text-xs text-stone-600 -mt-2 mb-3">Using: {inr(calc.monthlyHHIncome)} unless overridden.</p>
+            <Field label="Monthly Household Expenditure – override">
+              <NumInput value={emiL1.monthlyHHExpenditureOverride} onChange={(v) => setEmiL1({ ...emiL1, monthlyHHExpenditureOverride: v })} />
+            </Field>
+            <p className="text-xs text-stone-600 -mt-2 mb-3">Using: {inr(calc.emiMonthlyHHExpenditureExclEmi)} unless overridden (household expenditure excluding existing EMIs, since those are added back separately below — avoids double-counting).</p>
+            <Field label="Existing Monthly EMI – Bank / Other – override">
+              <NumInput value={emiL1.existingEmiBankOverride} onChange={(v) => setEmiL1({ ...emiL1, existingEmiBankOverride: v })} />
+            </Field>
+            <p className="text-xs text-stone-600 -mt-2 mb-3">Existing EMI – SHG (auto): {inr(calc.existingEmiShg)} · Informal Loan (auto): {inr(calc.existingEmiInformal)}</p>
+
+            <SubHeading>L2. Auto-Calculated EMI & Feasibility / स्वतः गणना की गई ईएमआई</SubHeading>
+            <Card>
+              <Row label="Calculated Monthly EMI on Proposed Loan (PMT)" value={inr(calc.calculatedEmi)} auto />
+              <Row label="Total Existing Monthly EMIs" value={inr(calc.totalExistingEmi)} auto />
+              <Row label="Monthly Surplus BEFORE New EMI" value={inr(calc.surplusBeforeNewEmi)} auto />
+              <Row label="Surplus AFTER New EMI" value={inr(calc.surplusAfterNewEmi)} bold auto />
+              <Row
+                label="DSCR"
+                value={calc.dscr.toFixed(2)}
+                auto
+                help="Debt Service Coverage Ratio — how many times your available surplus (household + business, after existing EMIs) can cover the total EMI obligation. Up to 1.5 is the recommended threshold — that's what determines the app's recommendation. / ऋण सेवा कवरेज अनुपात — 1.5 तक की सिफारिश की जाती है।"
+              />
+              <Row
+                label="FOIR"
+                value={pct(calc.foir)}
+                last
+                auto
+                help="Fixed Obligation to Income Ratio — the % of monthly household income already committed to EMIs (existing + this proposed loan). Banks generally prefer this to stay under 50%; above that, the household is considered over-leveraged. / निश्चित दायित्व-आय अनुपात — बैंक आमतौर पर इसे 50% से नीचे रखना पसंद करते हैं।"
+              />
+            </Card>
+            <p className="text-xs text-stone-600 mb-3">
+              <span className="font-semibold">FOIR</span> = % of monthly household income already going to EMIs (existing + this loan) — banks want this under 50%. <span className="font-semibold">DSCR</span> = how many times your surplus can cover the EMI — up to 1.5 is the recommended threshold, and determines the recommendation below. / एफओआईआर 50% से कम व डीएससीआर 1.5 तक होना सिफारिश हेतु आवश्यक है।
+            </p>
+            {calc.surplusAfterNewEmi < 0 ? (
+              <Banner tone="danger">Not viable at the requested terms — shortfall of {inr(Math.abs(calc.surplusAfterNewEmi))}. See suggestions below.</Banner>
+            ) : (
+              <Banner tone="ok">Viable — surplus of {inr(calc.surplusAfterNewEmi)} remains after the new EMI.</Banner>
+            )}
+
+            <SubHeading>L3. Smart Suggestions / स्मार्ट सुझाव</SubHeading>
+            <p className="text-xs text-stone-600 mb-2">Safe EMI capacity = 50% of surplus before new EMI (buffer for household emergencies).</p>
+            <Card>
+              <Row label="Safe Monthly EMI Capacity" value={inr(calc.safeEmiCapacity)} last auto />
+            </Card>
+            <Card title="Suggestion A — Maximum Loan Affordable (same tenure & rate)">
+              <Row label="Maximum Loan Amount that can be Sanctioned" value={inr(calc.maxEligibleLoan)} last auto />
+            </Card>
+            <Card title="Suggestion B — Minimum Tenure Required (same loan amount & rate)">
+              <Row label="Minimum Tenure Required" value={calc.minTenureMonths ? `${calc.minTenureMonths} months` : "Not achievable at this EMI capacity"} last auto />
+            </Card>
+            {calc.recommendation === "Not Recommended" && (
+              calc.minTenureMonths && calc.minTenureMonths <= 60 ? (
+                <Banner tone="warn">
+                  Suggestion: this loan becomes viable if the repayment period is extended to about {calc.minTenureMonths} months (within the 60-month maximum), instead of the current {loanF.tenureMonths} months — this can be edited on Step 2 after review, if needed. / सुझाव: पुनर्भुगतान अवधि लगभग {calc.minTenureMonths} महीने करने पर यह ऋण व्यवहार्य हो सकता है।
+                </Banner>
+              ) : (
+                <Banner tone="danger">
+                  Even extending the repayment period to 60 months (the maximum) would not make this loan viable at the current EMI capacity — the loan amount itself needs to be reduced, or household/business surplus needs to improve. / 60 महीने तक बढ़ाने पर भी यह ऋण व्यवहार्य नहीं होगा — ऋण राशि घटानी होगी।
+                </Banner>
+              )
+            )}
+          </section>
+        )}
+
+        {step === 6 && (
+          <>
+            <div className="no-print grid grid-cols-2 gap-2 mb-3">
+              <button onClick={() => setFsOpen(true)} className="flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-md bg-emerald-900 text-stone-50 text-xs font-semibold">
+                <FileText size={15} /> Financial Statements
+              </button>
+              <button onClick={() => setClafOpen(true)} className="flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-md bg-amber-600 text-white text-xs font-semibold">
+                <Landmark size={15} /> Loan Application Form
+              </button>
+            </div>
+            <Report identity={identity} enterprise={enterprise} credit={credit} h2={h2} h3={h3} loanF={loanF} wc={wc} tl={tl} openingStock={openingStock} govtSubsidy={govtSubsidy} proj={proj} calc={calc} />
+            <div className="mt-4 no-print space-y-2">
+              <p className="text-xs font-semibold text-stone-600 uppercase tracking-wide">Documents for bank submission</p>
+              <button onClick={() => setFsOpen(true)} className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">
+                <FileText size={16} /> Financial Statements for Bank (full, 8 sections) / बैंक हेतु पूर्ण वित्तीय विवरण
+              </button>
+              <button onClick={() => setClafOpen(true)} className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-md border-2 border-amber-600 text-amber-700 text-sm font-semibold">
+                <Landmark size={16} /> Common Loan Application (IBA Form) / ऋण आवेदन पत्र
+              </button>
+            </div>
+            <div className="mt-4 no-print space-y-2">
+              <p className="text-xs font-semibold text-stone-600 uppercase tracking-wide">P&L & Balance Sheet only (separate statements, for bank submission)</p>
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => downloadPLBSPdf("share")} disabled={plbsBusy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md bg-emerald-900 text-stone-50 text-xs font-semibold disabled:opacity-40">
+                  {plbsBusy ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />} Share
+                </button>
+                <button onClick={() => downloadPLBSPdf("download")} disabled={plbsBusy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md border border-emerald-900 text-emerald-900 text-xs font-semibold disabled:opacity-40">
+                  <FileDown size={16} /> Download
+                </button>
+                <button onClick={() => downloadPLBSPdf("print")} disabled={plbsBusy} className="flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-md border border-amber-600 text-amber-700 text-xs font-semibold disabled:opacity-40">
+                  <Printer size={16} /> Print
+                </button>
+              </div>
+              {plbsStatus === "shared" && <p className="text-xs text-green-800">Shared successfully via your phone's share sheet.</p>}
+              {plbsStatus === "downloaded" && <p className="text-xs text-stone-600">PDF downloaded — share it from your Files/Downloads app.</p>}
+              {plbsStatus === "print-opened" && <p className="text-xs text-stone-600">Opened in a new tab — use your browser/PDF viewer's print button.</p>}
+              {plbsStatus === "popup-blocked" && <p className="text-xs text-red-700">Your browser blocked the new tab — allow pop-ups for this site and try Print again.</p>}
+              {plbsStatus === "pdf-unavailable" && <p className="text-xs text-red-700">Couldn't load the PDF tool (needs an internet connection).</p>}
+              {plbsStatus === "error" && <p className="text-xs text-red-700">Something went wrong — please try again.</p>}
+            </div>
+            <div className="mt-4 no-print space-y-2">
+              <div className="flex gap-2">
+                <button onClick={shareAsText} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-emerald-900 text-emerald-900 text-sm font-semibold">
+                  <Share2 size={16} /> Share / साझा करें
+                </button>
+                <button onClick={shareAsPdf} disabled={pdfBusy} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-amber-600 text-amber-700 text-sm font-semibold disabled:opacity-40">
+                  {pdfBusy ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />} Share PDF / पीडीएफ साझा करें
+                </button>
+              </div>
+              {shareStatus === "shared" && <p className="text-xs text-green-800">Shared successfully via your phone's share sheet.</p>}
+              {shareStatus === "copied" && <p className="text-xs text-stone-600">Sharing isn't available here, so the summary was copied to your clipboard instead — paste it into WhatsApp, SMS, or email.</p>}
+              {shareStatus === "downloaded" && <p className="text-xs text-stone-600">PDF downloaded to your device — share it from your Files/Downloads app.</p>}
+              {shareStatus === "pdf-unavailable" && <p className="text-xs text-red-700">Couldn't load the PDF tool (needs an internet connection). Try "Share" (text) instead, or use Print Report below.</p>}
+              {shareStatus === "error" && <p className="text-xs text-red-700">Something went wrong — please try again.</p>}
+
+              <Banner tone="warn">This saves a summary (names, loan figures, DSCR/FOIR, recommendation) on this device only, so you can review past applications later. To send it to a BPM, use Share / Share PDF above.</Banner>
+              <button onClick={submitToBPM} className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold">
+                <Send size={16} /> Save Submission (this device)
+              </button>
+              {submitStatus === "saving" && <p className="text-xs text-stone-600 mt-2">Saving…</p>}
+              {submitStatus === "saved" && <p className="text-xs text-green-800 mt-2">Saved — visible under the Submissions icon (👥) in the header, on this device.</p>}
+              {submitStatus === "error" && <p className="text-xs text-red-700 mt-2">Couldn't share — please try again.</p>}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="fixed bottom-0 left-0 right-0 bg-stone-100 border-t border-stone-300 px-4 py-3 no-print">
+        <div className="max-w-md mx-auto">
+          {hardBlockReason() && <p className="text-xs text-red-700 font-semibold mb-2">{hardBlockReason()}</p>}
+          {!hardBlockReason() && step < STEPS.length - 1 && missingRequired().length > 0 && (
+            <p className="text-xs text-amber-800 mb-2">Not filled yet / अभी भरा नहीं गया: {missingRequired().join(", ")} — you can still continue and fill these later. / आप बाद में भी भर सकते हैं।</p>
+          )}
+          <div className="flex gap-3">
+            {step > 0 && (
+              <button onClick={() => setStep(step - 1)} className="flex items-center gap-1 px-4 py-2 rounded-md border border-stone-400 text-emerald-900 text-sm font-medium">
+                <ChevronLeft size={16} /> Back / पीछे
+              </button>
+            )}
+            {step < STEPS.length - 1 ? (
+              <button
+                onClick={() => {
+                  // Pop up serious discrepancies (danger tone, or any balance-sheet/total mismatch / negative COGS) with fixes
+                  const serious = issues.filter((x) => x.tone === "danger" || /mismatch|negative|exceeds|doesn.t match/i.test(x.title));
+                  if (serious.length > 0) setAlertIssues(serious); else setStep(step + 1);
+                }}
+                disabled={!!hardBlockReason()}
+                className="flex-1 flex items-center justify-center gap-1 px-4 py-2 rounded-md bg-emerald-900 text-stone-50 text-sm font-semibold disabled:opacity-40"
+              >
+                Next / आगे <ChevronRight size={16} />
+              </button>
+            ) : (
+              <button onClick={() => window.print()} className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-semibold">
+                <Printer size={16} /> Print Report / रिपोर्ट प्रिंट करें
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <button
+        onClick={() => setChatOpen(true)}
+        className="no-print fixed bottom-24 right-4 pl-3 pr-4 py-2.5 rounded-full bg-amber-600 text-white shadow-lg flex items-center gap-2 z-30"
+        aria-label="Ask a question"
+      >
+        <MessageCircle size={18} />
+        <span className="text-sm font-semibold">Ask a question</span>
+      </button>
+
+      <ChatWidget open={chatOpen} onClose={() => setChatOpen(false)} contextSummary={contextSummary} step={step} issues={issues} />
+      <DiagnosticsPanel open={diagOpen} onClose={() => setDiagOpen(false)} issues={issues} />
+      <IssueAlertPopup
+        issues={alertIssues}
+        onFix={() => { setAlertIssues([]); setDiagOpen(true); }}
+        onContinue={() => { setAlertIssues([]); setStep(step + 1); }}
+      />
+      <BPMPanel open={bpmOpen} onClose={() => setBpmOpen(false)} submissions={submissions} loading={submissionsLoading} error={submissionsError} onRefresh={loadSubmissions} />
+      <FinancialStatementsPanel
+        open={fsOpen}
+        onClose={() => setFsOpen(false)}
+        identity={identity}
+        enterprise={enterprise}
+        loanF={loanF}
+        proj={proj}
+        openingStock={openingStock}
+        govtSubsidy={govtSubsidy}
+        credit={credit}
+        h2={h2}
+        h3={h3}
+        calc={calc}
+        onDownload={downloadFinancialStatementPdf}
+        busy={fsBusy}
+        status={fsStatus}
+      />
+      <LoanApplicationPanel
+        open={clafOpen}
+        onClose={() => setClafOpen(false)}
+        identity={identity}
+        enterprise={enterprise}
+        credit={credit}
+        wc={wc}
+        tl={tl}
+        loanF={loanF}
+        k1={k1}
+        calc={calc}
+        onDownload={downloadLoanApplicationPdf}
+        busy={clafBusy}
+        status={clafStatus}
+      />
+    </div>
+  );
+}
+
+function Stamp({ recommendation, tone }) {
+  const color = tone === "ok" ? "#4C7A51" : tone === "warn" ? "#C08A2E" : "#A63D40";
+  return (
+    <div className="w-28 h-28 rounded-full border-4 flex items-center justify-center text-center p-2 mx-auto" style={{ borderColor: color, color, transform: "rotate(-8deg)" }}>
+      <span className="serif font-bold text-xs leading-tight uppercase">{recommendation}</span>
+    </div>
+  );
+}
+
+function Report({ identity, enterprise, credit, h2, h3, loanF, wc, tl, openingStock, govtSubsidy, proj, calc }) {
+  const ledger = buildTradingPLLedger(calc, openingStock, govtSubsidy, h2);
+  const bsActual = buildBalanceSheetBreakup(calc, credit, h3);
+  const bsY2 = buildBalanceSheetBreakupY2(calc);
+  return (
+    <div className="print-area bg-white border border-stone-300 rounded-lg p-5 shadow-sm">
+      <div className="text-center mb-4">
+        <p className="text-xs tracking-widest text-stone-500 uppercase">Financial Statements for Bank Loan Appraisal</p>
+        <h2 className="serif text-lg font-bold mt-1">{enterprise.enterpriseName || "Enterprise Name"}</h2>
+        <p className="text-xs text-stone-600">{identity.memberName} · {identity.shgName}</p>
+        <p className="text-xs text-amber-700 italic mt-0.5">DAY-NRLM Enterprise Loan — Annexure III Business Analysis</p>
+      </div>
+
+      <SubHeading>1. Applicant & Enterprise Details / आवेदक व उद्यम विवरण</SubHeading>
+      <Row label="SHG / Member" value={`${identity.shgName || "—"} / ${identity.memberName || "—"}`} />
+      <Row label="Enterprise" value={enterprise.enterpriseName || "—"} />
+      <Row label="Business Activity" value={enterprise.currentActivity || "—"} />
+      <Row label="Business Start Date" value={enterprise.startDate || "—"} />
+      <Row label="Experience" value={`${enterprise.experience || 0} yrs`} />
+      <Row label="Bank & Branch" value={`${identity.bankName || "—"}, ${identity.branchName || "—"}`} last />
+
+      <SubHeading>2. Trading Account — Last Year (Actual) / व्यापार खाता (पिछला वर्ष)</SubHeading>
+      <LedgerAccount title="Trading Account" dr={ledger.trading.dr} cr={ledger.trading.cr} />
+
+      <SubHeading>Profit & Loss Account — Last Year (Actual) / लाभ-हानि खाता (पिछला वर्ष)</SubHeading>
+      <LedgerAccount title="Profit & Loss Account" dr={ledger.pl.dr} cr={ledger.pl.cr} />
+      <p className="text-xs text-stone-500 italic mt-1 mb-2">Gross Margin {pct(calc.grossMargin)} · Net Margin {pct(calc.netMargin)} · Includes actual interest paid — SHG {inr(calc.interestShgFinal)}, Bank {inr(calc.interestBankFinal)}, Informal {inr(calc.interestInformalFinal)}.</p>
+
+      <SubHeading>3. Balance Sheet — Last Year (Actual) / तुलन पत्र (पिछला वर्ष)</SubHeading>
+      <BalanceSheetBreakupTable title="Balance Sheet (Last Year Actual)" liabSections={bsActual.liabSections} assetSections={bsActual.assetSections} />
+      <p className="text-xs text-stone-500 italic mt-1 mb-2">Balance Sheet tallies: Assets {inr(calc.totalAssets)} = Liabilities {inr(calc.totalLiabilities)}.</p>
+
+      <SubHeading>Balance Sheet — Projected (Year 2, with loan facilities applied) / तुलन पत्र — अनुमानित (वर्ष 2)</SubHeading>
+      <BalanceSheetBreakupTable
+        title="Balance Sheet (Year 2 Projected)"
+        liabSections={bsY2.liabSections}
+        assetSections={bsY2.assetSections}
+        note="Category totals only — Year 2 is a simplified one-year projection, not itemised like the Actual year above. Owner's Capital = Last Year Capital + Year 2 retained profit; Long-Term Liabilities = existing Bank Term Loan + recommended new Term Loan; Fixed Assets = Last Year + new asset funded by this Term Loan."
+      />
+      {calc.bsMismatchY2Flag ? (
+        <Banner tone="warn">
+          Balance Sheet Mismatch: Total Assets ({inr(calc.totalAssetsY2)}) do not equal Capital + Liabilities ({inr(calc.totalLiabilitiesY2)}) — a difference of {inr(Math.abs(calc.bsMismatchY2))}. This is expected in a simplified 1-year projection (Capital here is rolled forward from Last Year's actual figure, not plugged) — see Health Check for details. The Last Year Actual sheet above is unaffected and still tallies exactly.
+        </Banner>
+      ) : (
+        <p className="text-xs text-stone-500 italic mt-1 mb-2">
+          Balance Sheet tallies: Assets {inr(calc.totalAssetsY2)} = Liabilities {inr(calc.totalLiabilitiesY2)}. Estimated — existing SHG/Bank/Informal loan balances are carried forward unchanged (no amortization schedule assumed); the recommended Term Loan ({inr(calc.recommendedTermLoan)}) is added as newly disbursed and applied to fund the new asset.
+        </p>
+      )}
+
+      <SubHeading>4. Working Capital Assessment / कार्यशील पूंजी मूल्यांकन</SubHeading>
+      <Row label="Projected Annual Turnover (Year 2)" value={inr(calc.projectedTurnover)} auto />
+      <Row label="— Working Capital Requirement (25%)" value={inr(calc.turnoverWcRequirement)} auto />
+      <Row label="— Borrower's Margin (5%)" value={inr(calc.turnoverMargin)} auto />
+      <Row label="— Bank Finance (20%)" value={inr(calc.turnoverBankFinance)} bold auto />
+      <Row label="Tandon Method I — MPBF" value={inr(calc.tandonMethod1Mpbf)} auto />
+      <Row label="Tandon Method II — MPBF" value={inr(calc.tandonMethod2Mpbf)} auto />
+      <Row label="Working Capital / CC Requested" value={inr(calc.wcLoanAmount)} />
+      <Row label="Recommended Working Capital / CC Limit" value={inr(calc.recommendedWc)} bold auto last />
+      <p className="text-xs text-stone-500 italic mt-1 mb-2">
+        {calc.wcWasReduced
+          ? `Reduced from ${inr(calc.wcLoanAmount)} requested to ${inr(calc.recommendedWc)} — capped at the higher of Tandon Method II (${inr(calc.tandonMethod2Mpbf)}) and the Turnover Method (${inr(calc.turnoverBankFinance)}).`
+          : `The full amount requested (${inr(calc.wcLoanAmount)}) is within the assessed eligibility.`}
+      </p>
+
+      <SubHeading>5. Trading & P&L — 3-Year Comparison / 3-वर्षीय तुलना</SubHeading>
+      <div className="overflow-x-auto -mx-1">
+        <table className="w-full text-xs border-collapse min-w-[420px]">
+          <thead>
+            <tr className="bg-emerald-900 text-stone-50">
+              <th className="text-left px-2 py-1.5 font-semibold">Particulars</th>
+              <th className="text-right px-2 py-1.5 font-semibold">Last Year</th>
+              <th className="text-right px-2 py-1.5 font-semibold">Year 2</th>
+              <th className="text-right px-2 py-1.5 font-semibold">Year 3</th>
+            </tr>
+          </thead>
+          <tbody className="text-stone-800">
+            <tr className="border-b border-stone-200"><td className="px-2 py-1.5">Sales</td><td className="text-right px-2 py-1.5 font-mono">{inr(calc.totalSales)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.salesY2)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.salesY3)}</td></tr>
+            <tr className="border-b border-stone-200"><td className="px-2 py-1.5">Purchases / COGS</td><td className="text-right px-2 py-1.5 font-mono">{inr(calc.totalPurchases)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.cogsY2)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.cogsY3)}</td></tr>
+            <tr className="border-b border-stone-200 font-semibold"><td className="px-2 py-1.5">Net Profit / (Loss)</td><td className="text-right px-2 py-1.5 font-mono">{inr(calc.netProfitY1)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.netProfitY2)}</td><td className="text-right px-2 py-1.5 font-mono text-red-700">{inr(calc.netProfitY3)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-stone-500 italic mt-1 mb-2">Growth assumptions: Sales +{proj.growthSalesY2}% (Yr2), +{proj.growthSalesY3}% (Yr3); Opex +{proj.growthOpexY2}% (Yr2), +{proj.growthOpexY3}% (Yr3).</p>
+
+      <SubHeading>6. Proposed Loan Summary / प्रस्तावित ऋण सारांश</SubHeading>
+      <Row label="Total Project Cost" value={inr(calc.totalProjectCost)} auto />
+      <Row label="Margin Money" value={inr(calc.marginMoneyDerived)} auto />
+      <Row label="Working Capital Loan Requested" value={inr(calc.wcLoanAmount)} />
+      <Row label="Term Loan Amount Requested" value={inr(calc.tlAmount)} />
+      <Row label="Total Loan Requested" value={inr(calc.totalLoanRequested)} bold auto />
+      <Row label="Term Loan Tenure" value={`${loanF.tenureMonths} months`} />
+      <Row label="Interest Rate (Term Loan)" value={`${loanF.interestRate}% p.a.`} />
+      <Row label="Recommended Term Loan" value={inr(calc.recommendedTermLoan)} bold auto />
+      <Row label="EMI on Recommended Term Loan" value={inr(pmt(calc.recommendedTermLoan, loanF.interestRate, loanF.tenureMonths))} last auto />
+      <p className="text-xs text-stone-500 italic mt-1 mb-2">
+        {calc.termLoanWasReduced
+          ? `Reduced from ${inr(calc.tlAmount)} requested to ${inr(calc.recommendedTermLoan)} — the maximum the household's repayment capacity supports (DSCR up to 1.5 is the recommended threshold).`
+          : `The full amount requested (${inr(calc.tlAmount)}) is within the assessed eligibility.`}
+      </p>
+
+      <SubHeading>7. Household Assessment & Repayment Capacity / पारिवारिक मूल्यांकन</SubHeading>
+      <Row label="Monthly Household Income (incl. Year 2 projected business profit)" value={inr(calc.monthlyHHIncome)} />
+      <Row label="Monthly Household Expenditure" value={inr(calc.monthlyHHExpenditure)} />
+      <Row label="Monthly Household Surplus" value={inr(calc.monthlyHouseholdSurplus)} auto />
+      <Row label="DSCR (Debt Service Coverage Ratio)" value={`${calc.dscr.toFixed(2)} — ${calc.dscrLabel}`} bold auto />
+      <Row label="FOIR (Fixed Obligation to Income Ratio)" value={pct(calc.foir)} last auto />
+
+      <SubHeading>Proposed Facilities / प्रस्तावित सुविधाएं</SubHeading>
+      <p className="text-sm font-semibold text-stone-800 mb-2">
+        Proposed facilities:- Term Loan {inr(calc.recommendedTermLoan)}&nbsp;&nbsp;&nbsp;Cash Credit {inr(calc.recommendedWc)}
+      </p>
+      <ul className="text-sm space-y-1.5 list-disc pl-4 text-stone-800">
+        {calc.netProfit >= 0 ? (
+          <li>Your business generates a net profit of {inr(calc.netProfit)} a year, supporting repayment capacity.</li>
+        ) : (
+          <li>Your business shows a net loss this year — repayment capacity is weak until this improves.</li>
+        )}
+        {calc.ownersCapital < 0 && <li>Owner's capital works out negative — liabilities other than capital exceed total assets; treat this report as provisional until resolved.</li>}
+        {calc.monthlyHouseholdSurplus < 0 && <li>Household expenses currently exceed income; reducing expenses will improve eligibility.</li>}
+        <li>
+          {calc.termLoanWasReduced && calc.recommendedTermLoan > 0 ? (
+            <>Applied for <span className="font-semibold">{inr(calc.tlAmount)}</span> — as per income/repayment capacity, <span className="font-semibold">{inr(calc.recommendedTermLoan)}</span> with EMI of {inr(pmt(calc.recommendedTermLoan, loanF.interestRate, loanF.tenureMonths))} may be approved instead.</>
+          ) : calc.termLoanWasReduced && calc.recommendedTermLoan <= 0 ? (
+            <>Applied for <span className="font-semibold">{inr(calc.tlAmount)}</span> — as per current income/repayment capacity, no Term Loan amount can be safely supported at this time.</>
+          ) : (
+            <>The full Term Loan amount requested (<span className="font-semibold">{inr(calc.tlAmount)}</span>) may be approved, with EMI of {inr(pmt(calc.recommendedTermLoan, loanF.interestRate, loanF.tenureMonths))}.</>
+          )}
+        </li>
+        <li>
+          {calc.wcWasReduced ? (
+            <>Applied for Working Capital/CC of <span className="font-semibold">{inr(calc.wcLoanAmount)}</span> — as per the Tandon/Turnover method ceiling of {inr(calc.wcEligibleLimit)}, <span className="font-semibold">{inr(calc.recommendedWc)}</span> may be approved instead.</>
+          ) : (
+            <>The full Working Capital/CC amount requested (<span className="font-semibold">{inr(calc.wcLoanAmount)}</span>) may be approved.</>
+          )}
+        </li>
+        {calc.recommendation === "Not Recommended" && calc.recommendedTermLoan <= 0 && calc.minTenureMonths && calc.minTenureMonths <= 60 && (
+          <li>Alternative: extending the repayment period to about {calc.minTenureMonths} months (within the 60-month maximum) could make a Term Loan viable at the current EMI capacity — editable on Step 2 if the applicant agrees.</li>
+        )}
+        <li>FOIR is {pct(calc.foir)} — {calc.foir <= 50 ? "within acceptable banking norms." : "above typical banking comfort levels (50%)."}</li>
+      </ul>
+
+      <p className="text-xs text-stone-600 mt-6">Prepared by: _____________________&nbsp;&nbsp;&nbsp;Vitta Sakhi / BPM</p>
+      <p className="text-xs text-stone-600 mt-2">Reviewed by: _____________________&nbsp;&nbsp;&nbsp;BPM</p>
+      <p className="text-xs text-stone-600 mt-2">Date: _____________________</p>
+      <p className="text-center text-xs text-stone-400 mt-6 pt-3 border-t border-stone-200">Developed by Anil Sharma, former General Manager, Central Bank of India · v{APP_VERSION}</p>
+    </div>
+  );
+}

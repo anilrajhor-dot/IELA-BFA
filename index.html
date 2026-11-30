@@ -67,7 +67,7 @@ const inr = (n) => "₹" + (isFinite(n) ? Math.round(n) : 0).toLocaleString("en-
 const pct = (n) => (isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const sum = (...vals) => vals.reduce((a, b) => a + (Number(b) || 0), 0);
 
-const APP_VERSION = "2.1.1"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
+const APP_VERSION = "2.1.2"; // also: growth labelled current estimated/following year; Constitution removed; 1.7.3: per-field "Required" hint + popup on every field
 // v1.7.2 — Removed all override fields incl. Term Loan Amount and Proposed EMI in Step 2 (also: projected turnover; L1 household income, household expenditure, existing bank EMI). Those figures now always follow the earlier steps; old saved overrides are ignored.
 // Change log:
 // v1.7.1 — Training button (graduation-cap icon, top right): opens a panel with step-by-step training videos for
@@ -4796,12 +4796,12 @@ function App() {
       `}</style>
 
       <div className="bg-emerald-900 text-stone-50 px-5 py-4 no-print">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <Icon name="account_balance" size={20} className="text-amber-400"  />
-            <h1 className="serif text-lg font-bold tracking-wide">IELA Smart Credit Advisor</h1>
+            <h1 className="serif text-xl font-bold tracking-wide">IELA SMART CREDIT ADVISOR</h1>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1">
             <button onClick={() => setTrainingOpen(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold" aria-label="Video guide and speaking guide">
               <Icon name="school" size={16}  />
               <span className="leading-tight text-left">Video Guide<br /><span className="font-normal">वीडियो गाइड</span></span>
